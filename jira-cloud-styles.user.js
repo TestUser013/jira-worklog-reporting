@@ -1,20 +1,23 @@
 // ==UserScript==
 // @name         JIRA Cloud Styles
 // @namespace    https://qad.atlassian.net/
-// @version      2026-11-10.1
+// @version      2026-12-03
 // @description  try to take over the world!
 // @author       yvasyl@softserveinc.com
 // @match        https://qad.atlassian.net/*
 // @icon         https://www.google.com/s2/favicons?sz=64&domain=atlassian.net
-// @grant        none
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        unsafeWindow
 // @run-at       document-start
 // ==/UserScript==
 
 (function() {
     'use strict';
 
+    const page = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
+
     blockAtlassianRegistration();
-    applyHideFieldStyles();
 
     const start = () => {
         applyHideFieldStyles();
@@ -39,13 +42,13 @@
 
         const isBlocked = (url) => String(url || '').indexOf(blockedUrl) !== -1;
 
-        const emptyResponse = () => new Response('{}', {
+        const emptyResponse = () => new page.Response('{}', {
             status: 200,
             headers: { 'Content-Type': 'application/json' }
         });
 
-        if (typeof window.fetch === 'function' && !window.fetch.__userjsBlockRgstr) {
-            const originalFetch = window.fetch;
+        if (typeof page.fetch === 'function' && !page.fetch.__userjsBlockRgstr) {
+            const originalFetch = page.fetch;
             const patchedFetch = function(input) {
                 const url = typeof input === 'string' ? input : (input && input.url) || '';
                 if (isBlocked(url)) {
@@ -54,25 +57,25 @@
                 return originalFetch.apply(this, arguments);
             };
             patchedFetch.__userjsBlockRgstr = true;
-            window.fetch = patchedFetch;
+            page.fetch = patchedFetch;
         }
 
-        if (XMLHttpRequest.prototype.open && !XMLHttpRequest.prototype.open.__userjsBlockRgstr) {
-            const originalOpen = XMLHttpRequest.prototype.open;
-            const originalSend = XMLHttpRequest.prototype.send;
+        if (page.XMLHttpRequest.prototype.open && !page.XMLHttpRequest.prototype.open.__userjsBlockRgstr) {
+            const originalOpen = page.XMLHttpRequest.prototype.open;
+            const originalSend = page.XMLHttpRequest.prototype.send;
             const patchedOpen = function(method, url) {
                 this.__userjsBlockRgstr = isBlocked(url);
                 return originalOpen.apply(this, arguments);
             };
             patchedOpen.__userjsBlockRgstr = true;
-            XMLHttpRequest.prototype.open = patchedOpen;
+            page.XMLHttpRequest.prototype.open = patchedOpen;
 
-            XMLHttpRequest.prototype.send = function(body) {
+            page.XMLHttpRequest.prototype.send = function(body) {
                 if (this.__userjsBlockRgstr) {
                     const xhr = this;
                     setTimeout(() => {
-                        xhr.dispatchEvent(new Event('load'));
-                        xhr.dispatchEvent(new Event('loadend'));
+                        xhr.dispatchEvent(new page.Event('load'));
+                        xhr.dispatchEvent(new page.Event('loadend'));
                     }, 0);
                     return;
                 }
@@ -80,8 +83,8 @@
             };
         }
 
-        if (navigator.sendBeacon && !navigator.sendBeacon.__userjsBlockRgstr) {
-            const originalBeacon = navigator.sendBeacon.bind(navigator);
+        if (page.navigator.sendBeacon && !page.navigator.sendBeacon.__userjsBlockRgstr) {
+            const originalBeacon = page.navigator.sendBeacon.bind(page.navigator);
             const patchedBeacon = function(url, data) {
                 if (isBlocked(url)) {
                     return true;
@@ -89,7 +92,7 @@
                 return originalBeacon(url, data);
             };
             patchedBeacon.__userjsBlockRgstr = true;
-            navigator.sendBeacon = patchedBeacon;
+            page.navigator.sendBeacon = patchedBeacon;
         }
     }
 
@@ -112,8 +115,13 @@
                 margin-block-end: 0 !important;
             }
 
-            /* Board tickets container - horizontal padding */
+            /* Board tickets container - horizontal padding (old board) */
             [data-testid="platform-board-kit.ui.board.scroll.board-scroll"] > section {
+                padding-inline: var(--userjs-gap-small) !important;
+            }
+
+            /* Board tickets container - horizontal padding (new board) */
+            [data-testid="board.content.board-wrapper"] {
                 padding-inline: var(--userjs-gap-small) !important;
             }
 
@@ -127,7 +135,7 @@
                 display: none;
             }
 
-            /* Board tickets - vertical padding */
+            /* Board tickets - vertical padding (old board) */
             #ak-project-view-navigation > div {
                 padding-top: 0 !important;
             }
@@ -139,7 +147,12 @@
                 margin: 0 !important;
             }
 
-            /* Story group header: icon, key, status, summary, subtasks, epic, assignee */
+            /* Board tickets - vertical padding (new board) */
+            [data-testid="board.content.board-wrapper"] > div {
+                gap: 3px;
+            }
+
+            /* Story group header: icon, key, status, summary, subtasks, epic, assignee (old board) */
             [data-testid="platform-board-kit.ui.swimlane.swimlane-wrapper"] h3 > [data-testid="platform-card.common.ui.key.key"] {
                 order: 1;
             }
@@ -157,6 +170,17 @@
             }
             [data-testid="platform-board-kit.ui.swimlane.swimlane-wrapper"] h3 > div:has([role="img"]) {
                 order: 6;
+            }
+
+            /* Story group header (sub-task grouping board): icon, key, status, then the rest in DOM order (new board) */
+            [data-testid="board.content.board-wrapper"] [role="heading"]:has(> span > button[aria-label^="Status:"]) {
+                > div[role="presentation"],
+                > a {
+                    order: -2;
+                }
+                > span:has(> button[aria-label^="Status:"]) {
+                    order: -1;
+                }
             }
 
             /* Backlog - vertical spaces and gaps when search is active */
@@ -272,6 +296,11 @@
                 }
             }
 
+            /* Hide Jira Cloud text in the main nav bar */
+            [data-testid="atlassian-navigation--product-home--container--title"] {
+                display: none !important;
+            }
+
 
             /* CREATE REVIEW button */
             #userjs-development-log-button {
@@ -381,6 +410,11 @@
             }
             .userjs-validation-error:not(:has(> label)) label {
                 color: var(--ds-text-danger, #ff8f73) !important;
+            }
+
+            /* */
+            [data-testid="development-details.main.modal-dialog"] {
+                --modal-dialog-width: 95vw !important;
             }
 
             /* Commit reviews column in the development dialog */
@@ -581,7 +615,7 @@
                     + encodeURIComponent(key)
                     + '&issueSummary='
                     + encodeURIComponent(summary);
-                window.open(url, '_blank', 'noopener');
+                page.open(url, '_blank', 'noopener');
             });
 
             const feedbackButton = titleRow.querySelector('button');
@@ -712,7 +746,7 @@
                 return keyLink.textContent.trim();
             }
 
-            const fromUrl = location.pathname.match(/\/browse\/([A-Z][A-Z0-9]+-\d+)/);
+            const fromUrl = page.location.pathname.match(/\/browse\/([A-Z][A-Z0-9]+-\d+)/);
             return fromUrl ? fromUrl[1] : '';
         }
 
@@ -733,8 +767,8 @@
         }
 
         const copyText = (text) => {
-            if (navigator.clipboard && navigator.clipboard.writeText) {
-                return navigator.clipboard.writeText(text).catch(() => {
+            if (page.navigator.clipboard && page.navigator.clipboard.writeText) {
+                return page.navigator.clipboard.writeText(text).catch(() => {
                     return copied ? Promise.resolve() : Promise.reject(new Error('copy failed'));
                 });
             }
@@ -790,11 +824,11 @@
                 return false;
             }
 
-            const requireNames = Object.getOwnPropertyNames(window).filter((name) => name.indexOf('parcelRequire') === 0);
+            const requireNames = Object.getOwnPropertyNames(page).filter((name) => name.indexOf('parcelRequire') === 0);
             for (let i = 0; i < requireNames.length; i++) {
                 let mod;
                 try {
-                    mod = window[requireNames[i]](moduleId);
+                    mod = page[requireNames[i]](moduleId);
                 } catch (error) {
                     continue;
                 }
@@ -1163,8 +1197,8 @@
                 || (typeof body === 'string' && body.indexOf('DevDetailsDialog') !== -1);
         };
 
-        if (typeof window.fetch === 'function' && !window.fetch.__userjsDevDetails) {
-            const originalFetch = window.fetch;
+        if (typeof page.fetch === 'function' && !page.fetch.__userjsDevDetails) {
+            const originalFetch = page.fetch;
             const patchedFetch = function(input, init) {
                 const responsePromise = originalFetch.apply(this, arguments);
                 try {
@@ -1181,13 +1215,13 @@
                 return responsePromise;
             };
             patchedFetch.__userjsDevDetails = true;
-            window.fetch = patchedFetch;
+            page.fetch = patchedFetch;
         }
 
-        if (XMLHttpRequest.prototype.send && !XMLHttpRequest.prototype.send.__userjsDevDetails) {
-            const originalOpen = XMLHttpRequest.prototype.open;
-            const originalSend = XMLHttpRequest.prototype.send;
-            XMLHttpRequest.prototype.open = function(method, url) {
+        if (page.XMLHttpRequest.prototype.send && !page.XMLHttpRequest.prototype.send.__userjsDevDetails) {
+            const originalOpen = page.XMLHttpRequest.prototype.open;
+            const originalSend = page.XMLHttpRequest.prototype.send;
+            page.XMLHttpRequest.prototype.open = function(method, url) {
                 this.__userjsUrl = url;
                 return originalOpen.apply(this, arguments);
             };
@@ -1200,7 +1234,7 @@
                 return originalSend.apply(this, arguments);
             };
             patchedSend.__userjsDevDetails = true;
-            XMLHttpRequest.prototype.send = patchedSend;
+            page.XMLHttpRequest.prototype.send = patchedSend;
         }
 
         const getIssueKey = () => {
@@ -1210,12 +1244,12 @@
                 return fromTitle[1];
             }
 
-            const fromUrl = location.pathname.match(/\/browse\/([A-Z][A-Z0-9]+-\d+)/);
+            const fromUrl = page.location.pathname.match(/\/browse\/([A-Z][A-Z0-9]+-\d+)/);
             if (fromUrl) {
                 return fromUrl[1];
             }
 
-            const selected = new URLSearchParams(location.search).get('selectedIssue');
+            const selected = new URLSearchParams(page.location.search).get('selectedIssue');
             if (selected && /^[A-Z][A-Z0-9]+-\d+$/.test(selected)) {
                 return selected;
             }
@@ -1262,7 +1296,9 @@
             return list;
         };
 8
-        const columnWidths = ['5%', '9%', '30%', '12%', '8%', '22%', '12%'];
+        // Fixed px widths fit the content of each column. An empty entry leaves Message
+        // unset so it takes all the remaining width. Order: Author, Commit, Message, Date, Files, Reviews, Action.
+        const columnWidths = ['34px', '110px', '', '110px', '50px', '180px', '100px'];
 
         const applyColumnWidths = (row) => {
             [...row.children].forEach((cell, index) => {
@@ -1362,7 +1398,7 @@
         };
 
         const fetchDetails = (issueId) => {
-            return fetch('/jsw2/graphql?operation=DevDetailsDialog', {
+            return page.fetch('/jsw2/graphql?operation=DevDetailsDialog', {
                 method: 'POST',
                 credentials: 'include',
                 headers: {
@@ -1398,7 +1434,7 @@
 
             const issueIdPromise = knownIssueId
                 ? Promise.resolve(knownIssueId)
-                : fetch('/rest/api/3/issue/' + encodeURIComponent(key) + '?fields=summary', { credentials: 'include' })
+                : page.fetch('/rest/api/3/issue/' + encodeURIComponent(key) + '?fields=summary', { credentials: 'include' })
                     .then((response) => {
                         if (!response.ok) {
                             throw new Error('issue lookup failed');
@@ -1511,11 +1547,11 @@
             items: [{
                 id: 'zephyr',
                 label: 'Zephyr',
-                css: '.css-rjtezs:has([data-testid="issue-view-ecosystem.forge.issue-panel"]){display:none}'
+                css: 'div:has(> [data-testid="issue-view-ecosystem.forge.issue-panel"]){display:none}'
             }, {
                 id: 'agents',
                 label: 'Agents',
-                css: '.css-rjtezs:has([data-testid="ai-agent-sessions.title-container"]){display:none}'
+                css: 'div:has(> [data-testid="ai-agent-sessions.title-container"]:nth-child(2)){display:none}'
             }]
         }, {
             label: 'Side panels',
@@ -1547,22 +1583,46 @@
         }];
     }
 
+    const HIDDEN_FIELDS_KEY = 'userjs-hide-fields';
+
+    function hiddenFieldsState(value) {
+        if (!value || typeof value !== 'object' || Array.isArray(value)) {
+            return null;
+        }
+        return value;
+    }
+
     function readHiddenFields() {
         try {
-            const value = JSON.parse(localStorage.getItem('userjs-hide-fields') || '{}');
-            if (!value || typeof value !== 'object' || Array.isArray(value)) {
+            const stored = GM_getValue(HIDDEN_FIELDS_KEY, null);
+            const state = hiddenFieldsState(stored);
+            if (state) {
+                return state;
+            }
+            if (stored !== null) {
                 return {};
             }
-            return value;
+
+            const legacyRaw = page.localStorage.getItem(HIDDEN_FIELDS_KEY);
+            if (!legacyRaw) {
+                return {};
+            }
+            const legacy = hiddenFieldsState(JSON.parse(legacyRaw));
+            if (!legacy) {
+                return {};
+            }
+            writeHiddenFields(legacy);
+            try {
+                page.localStorage.removeItem(HIDDEN_FIELDS_KEY);
+            } catch (error) {}
+            return legacy;
         } catch (error) {
             return {};
         }
     }
 
     function writeHiddenFields(state) {
-        try {
-            localStorage.setItem('userjs-hide-fields', JSON.stringify(state));
-        } catch (error) {}
+        GM_setValue(HIDDEN_FIELDS_KEY, Object.assign({}, state));
     }
 
     function applyHideFieldStyles() {
@@ -1601,11 +1661,11 @@
             const width = panel.offsetWidth;
             const height = panel.offsetHeight;
             let left = rect.left;
-            if (left + width > window.innerWidth - margin) {
-                left = Math.max(margin, window.innerWidth - width - margin);
+            if (left + width > page.innerWidth - margin) {
+                left = Math.max(margin, page.innerWidth - width - margin);
             }
             let top = rect.bottom + 4;
-            if (top + height > window.innerHeight - margin) {
+            if (top + height > page.innerHeight - margin) {
                 top = Math.max(margin, rect.top - height - 4);
             }
             panel.style.left = left + 'px';
@@ -1756,8 +1816,8 @@
             positionPanel(button, panel);
         };
 
-        window.addEventListener('resize', reposition);
-        window.addEventListener('scroll', reposition, true);
+        page.addEventListener('resize', reposition);
+        page.addEventListener('scroll', reposition, true);
         new MutationObserver(inject).observe(document.body, { childList: true, subtree: true });
         inject();
     }
