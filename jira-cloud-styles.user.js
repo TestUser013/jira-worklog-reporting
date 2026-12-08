@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         JIRA Cloud Styles
 // @namespace    https://qad.atlassian.net/
-// @version      2026-12-03
+// @version      2026-12-08
 // @description  try to take over the world!
 // @author       yvasyl@softserveinc.com
 // @match        https://qad.atlassian.net/*
@@ -318,6 +318,9 @@
 
 
             /* Extra Summary info */
+            *:has(> #userjs-parent-summary) {
+                min-width: 0;
+            }
             [data-component-selector="breadcrumbs-wrapper"]:has(~ #userjs-parent-summary) {
                 flex: 0 0 auto;
             }
@@ -683,6 +686,7 @@
 
             if (summaryEl.textContent !== summary) {
                 summaryEl.textContent = summary;
+                summaryEl.title = summary;
             }
 
             if (summary !== lastSummary) {
