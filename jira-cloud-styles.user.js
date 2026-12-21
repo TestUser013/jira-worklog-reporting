@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         JIRA Cloud Styles
 // @namespace    https://qad.atlassian.net/
-// @version      2026-12-08
+// @version      2026-12-21
 // @description  try to take over the world!
 // @author       yvasyl@softserveinc.com
 // @match        https://qad.atlassian.net/*
@@ -11,6 +11,17 @@
 // @grant        unsafeWindow
 // @run-at       document-start
 // ==/UserScript==
+
+// Page mnemonics used in the "Where" comments:
+//   BOARD                  - ILM project Board (Active sprints), default grouping
+//   BOARD_SUBTASK_GROUPING - BOARD grouped by Sub-task (Group: Sub-task)
+//   BOARD_MODAL            - work item modal opened over BOARD by clicking a card
+//   BACKLOG                - ILM project Backlog
+//   WORK_ITEM_VIEW         - full work item page opened by a direct link (/browse/<KEY>)
+//   TRANSITION_POPUP       - popup opened from the status dropdown for a transition (e.g. Assign for Work)
+//   CREATE_DIALOG          - "Create" work item dialog
+//   DEV_DETAILS_MODAL      - Development details modal (opened by the "N commits" link in the Development panel)
+//   CALENDAR_POPUP         - date picker calendar opened from a date field
 
 (function() {
     'use strict';
@@ -29,6 +40,7 @@
         fixBacklogCardVirtualization();
         highlightValidationFields();
         addCommitReviewsColumn();
+        expandDescriptionInitially();
     };
 
     if (document.readyState === 'loading') {
@@ -37,6 +49,7 @@
         start();
     }
 
+    // Where: every page on qad.atlassian.net. When: runs at document-start, before Jira loads. What: blocks Atlassian registration requests (xp.atlassian.com/v1/rgstr).
     function blockAtlassianRegistration() {
         const blockedUrl = 'https://xp.atlassian.com/v1/rgstr';
 
@@ -99,80 +112,48 @@
     function createStyles() {
         document.head.insertAdjacentHTML('beforeend', `<style id="userjs">
 
+            /* Where: all pages. When: always. What: shared gap variables used by the modal and board rules. */
             :root {
                 --userjs-gap: 1rem;
                 --userjs-gap-small: 0.2rem;
             }
 
 
-            /* Board quick filters container - outer padding */
-            [data-test-id="software-board.board"] > div > * {
+            /* Where: BOARD. When: always, on the Board. What: outer padding of the quick filters bar and the gap below it. */
+            main:has([data-testid="board.content.board-wrapper"]) div:has(> div > div > [data-testid="filters.ui.filters.assignee.stateless.assignee-filter"]) {
                 padding-inline: var(--userjs-gap-small) !important;
                 padding-block: 0 !important;
             }
-            /* Board quick filters container - bottom gap */
-            [data-test-id="software-board.board"] > div > div > * {
-                margin-block-end: 0 !important;
+            div:has(> div > div > [data-testid="board.content.board-wrapper"]) {
+                row-gap: var(--userjs-gap-small) !important;
             }
 
-            /* Board tickets container - horizontal padding (old board) */
-            [data-testid="platform-board-kit.ui.board.scroll.board-scroll"] > section {
-                padding-inline: var(--userjs-gap-small) !important;
-            }
-
-            /* Board tickets container - horizontal padding (new board) */
+            /* Where: BOARD. When: always, on the Board. What: horizontal padding of the board columns container. */
             [data-testid="board.content.board-wrapper"] {
                 padding-inline: var(--userjs-gap-small) !important;
             }
 
-            /* Board Assignee filters */
+            /* Where: BOARD, BACKLOG. When: always, in the assignee filter bar. What: spacing between assignee avatars. */
             [data-testid="filters.ui.filters.assignee.stateless.assignee-filter"] > div {
                 gap: 1rem;
             }
 
-            /* HIDE BOARD ELEMENTS */
+            /* Where: BOARD, BACKLOG. When: always. What: hides the Spaces / project breadcrumbs above the page title. */
             #ak-project-view-navigation > div > div > div:has([aria-label="Breadcrumbs"]) {
                 display: none;
             }
 
-            /* Board tickets - vertical padding (old board) */
+            /* Where: BOARD, BACKLOG. When: always. What: removes the top padding above the board/backlog navigation. */
             #ak-project-view-navigation > div {
                 padding-top: 0 !important;
             }
-            [data-testid="platform-board-kit.ui.swimlane.swimlane-wrapper"] {
-                padding: 0 !important;
-            }
-            [data-testid="platform-board-kit.ui.swimlane.swimlane-wrapper"] > div {
-                padding: 0 !important;
-                margin: 0 !important;
-            }
 
-            /* Board tickets - vertical padding (new board) */
+            /* Where: BOARD. When: always. What: vertical gap between swimlanes (rows of stories). */
             [data-testid="board.content.board-wrapper"] > div {
                 gap: 3px;
             }
 
-            /* Story group header: icon, key, status, summary, subtasks, epic, assignee (old board) */
-            [data-testid="platform-board-kit.ui.swimlane.swimlane-wrapper"] h3 > [data-testid="platform-card.common.ui.key.key"] {
-                order: 1;
-            }
-            [data-testid="platform-board-kit.ui.swimlane.swimlane-wrapper"] h3 > div:has([data-testid="platform-board-kit.ui.swimlane.lozenge"]) {
-                order: 2;
-            }
-            [data-testid="platform-board-kit.ui.swimlane.swimlane-wrapper"] h3 > div:has([data-testid="platform-board-kit.ui.swimlane.summary-section"]) {
-                order: 3;
-            }
-            [data-testid="platform-board-kit.ui.swimlane.swimlane-wrapper"] h3 > div:not(:has(*)) {
-                order: 4;
-            }
-            [data-testid="platform-board-kit.ui.swimlane.swimlane-wrapper"] h3 > [data-testid="platform-board-kit.ui.swimlane.epic.tag"] {
-                order: 5;
-            }
-            [data-testid="platform-board-kit.ui.swimlane.swimlane-wrapper"] h3 > div:has([role="img"]) {
-                order: 6;
-            }
-
-            /* Story group header (sub-task grouping board): icon, key, status, then the rest in DOM order (new board) */
+            /* Where: BOARD_SUBTASK_GROUPING. When: only when the board is grouped by Sub-task (Group: Sub-task). What: orders the group header as icon, key, status first, then summary, sub-tasks, epic and assignee. */
             [data-testid="board.content.board-wrapper"] [role="heading"]:has(> span > button[aria-label^="Status:"]) {
                 > div[role="presentation"],
                 > a {
@@ -183,7 +164,7 @@
                 }
             }
 
-            /* Backlog - vertical spaces and gaps when search is active */
+            /* Where: BACKLOG. When: only while the Search backlog box contains text. What: compacts vertical gaps and hides empty lists, the inline create row, the divider and the workload-by-assignee trigger. */
             [data-ssr-placeholder-replace="backlog-content-container"]:has(input[data-testid="software-filters.ui.stateless.search-field"]:not(:placeholder-shown)) {
                 [data-testid="software-backlog.backlog-content.scrollable"] {
                     li:has([data-testid="software-backlog.card-list.fast-virtual-list.empty-card-list"]) {
@@ -193,63 +174,70 @@
                 [data-testid*="software-backlog.card-list.container"] {
                     margin-bottom: 0 !important;
                 }
-                [data-testid="software-backlog.card-list.divider.container"] {
-                    margin-bottom: 0 !important;
-                }
                 [data-testid="software-backlog.card-list.inline-work-item-create.trigger-wrapper"] {
                     display: none !important;
                 }
                 [data-testid="software-backlog.card-list.divider.container"] {
                     display: none !important;
                 }
-                [data-testid*="software-backlog.card-list.container"] div:has([data-testid="software-backlog.card-list.work-load-by-assignee.entry-point-button-trigger"]){
+                [data-testid*="software-backlog.card-list.container"] div:has([data-testid="software-backlog.card-list.work-load-by-assignee.entry-point-button-trigger"]) {
                     display: none !important;
                 }
             }
 
-            /* Ticket popup window - full size */
+            /* Where: BOARD_MODAL (modal shown over BOARD after clicking a card). When: modal is open (URL has selectedIssue= and issueViewVariant=modern). What: full-size modal with a 1rem margin. Legacy selectors kept as fallback. */
+            div[data-testid="work-item-modal.modal-dialog--positioner"],
             div[data-testid="issue.views.issue-details.issue-modal.modal-dialog--positioner"] {
                 inset-block-start: var(--userjs-gap) !important;
                 margin-inline: var(--userjs-gap) !important;
+                width: calc(100vw - var(--userjs-gap) * 2) !important;
                 max-width: calc(100vw - var(--userjs-gap) * 2) !important;
                 height: calc(100svh - var(--userjs-gap) * 2) !important;
                 max-height: calc(100svh - var(--userjs-gap) * 2) !important;
             }
+            [data-testid="work-item-modal.modal-dialog"],
             [data-testid="issue.views.issue-details.issue-modal.modal-dialog"] {
                 width: 100% !important;
+                max-width: 100% !important;
+                height: 100% !important;
+                max-height: 100% !important;
             }
+            div[data-testid="work-item-modal.modal-dialog--positioner"] > div,
             [data-testid="issue.views.issue-details.issue-modal.modal-dialog"] > div {
                 height: calc(100svh - var(--userjs-gap) * 2) !important;
                 max-height: calc(100svh - var(--userjs-gap) * 2) !important;
             }
 
-            /* Ticket card footer: issue key on the first row, remaining fields on the second */
-            [data-component-selector="platform-card.ui.card.card-content.content-section"] > div {
-                grid-template-columns: minmax(0, 1fr) auto !important;
-                grid-template-rows: auto auto !important;
-                grid-template-areas: none !important;
-                gap: 0;
+            /* Where: BOARD (card footer). When: always, on every card. What: larger issue key on the same row as the remaining icons when there is enough room, wrapping to a second row otherwise. */
+            [data-testid="board.content.cell.card.card-color-line"] {
+                grid-auto-rows: auto !important;
+            }
+            [data-testid="board.content.cell.card.card-color-line"] > div:last-child {
+                flex-wrap: wrap !important;
+                align-items: center !important;
+                row-gap: 0.25rem !important;
+                column-gap: 0.5rem !important;
 
                 > div:first-child {
-                    grid-area: 1 / 1 / 2 / span 2 !important;
+                    flex: 1 0 auto !important;
+                    align-items: center !important;
 
-                    [data-testid="platform-card.common.ui.key.key"] a > div {
-                        font-size: 1rem;
-                        padding-block: 0.4rem;
-                        padding-right: 1rem;
+                    a {
+                        font-size: 1.15rem !important;
+                        line-height: 1.2 !important;
+                        padding-block: 0.2rem !important;
+                        white-space: nowrap !important;
                     }
                 }
 
-                > div:nth-child(2) {
-                    grid-area: 2 / 1 !important;
-                }
-
-                > div:nth-child(3) {
-                    grid-area: 2 / 2 !important;
+                > div:last-child {
+                    flex: 0 0 auto !important;
+                    margin-left: auto !important;
+                    justify-content: flex-end !important;
                 }
             }
 
-            /* Ticket transition popup window - full size */
+            /* Where: TRANSITION_POPUP. When: any transition popup (status dropdown, e.g. Assign for Work). What: full-size popup with a 1rem margin. */
             div[data-testid="issue-transition.ui.issue-transition-modal--positioner"] {
                 inset-block-start: var(--userjs-gap) !important;
             }
@@ -260,35 +248,41 @@
                 max-height: calc(100svh - var(--userjs-gap) * 2) !important;
             }
 
-            /* Ticket view - reduce header gaps */
+            /* Where: WORK_ITEM_VIEW, BOARD_MODAL. When: always. What: reduces the gaps in the header, main column, status area and sidebar, and the resize handle margin. */
             #jira-issue-header {
                 padding-bottom: 0 !important;
             }
-            [data-component-selector="jira.issue-view.issue-details.full-size-mode-column"] {
-                padding-top: 0 !important;
+            [data-testid="work-item-layout.header-container"] {
+                padding: 8px 12px 4px 16px !important;
+                margin: 0 0 4px 0 !important;
             }
-            #jira-issue-header-actions {
-                padding-top: 1rem !important;
+            [data-testid="work-item-layout.main-content-container"] {
+                padding-inline: 16px 8px !important;
             }
-
-            /* Ticket view - reduce inline gaps */
-            #issue.views.issue-details.issue-layout.container-right {
+            [data-testid="work-item-layout.layout-sidebar.sticky-status-container"] {
+                padding-top: 12px !important;
+            }
+            /* Where: WORK_ITEM_VIEW, BOARD_MODAL. When: wide screens (2K, about 2560px), where Jira adds about 304px side padding. What: removes that side padding from the content and sidebar columns. */
+            [data-testid="work-item-layout.content-section"] {
                 padding-left: 0 !important;
+            }
+            [data-testid="work-item-layout.sidebar-section"] {
+                padding-right: 0 !important;
+            }
+            [data-testid="work-item-layout.sidebar-section"] > div {
+                padding-right: 12px !important;
             }
             [data-component-selector="jira-issue-view-common-component-resize-handle"] {
                 margin-inline: -8px !important;
             }
-            [data-vc="pinned-context-items-body"] {
-                padding-inline: 8px !important;
-            }
 
 
-            /* Fix chips for multi-select input */
+            /* Where: TRANSITION_POPUP, WORK_ITEM_VIEW, BOARD_MODAL (any multi-select field). When: the field has selected chips. What: stops chips from being clipped by using auto height. */
             div[data-multi-value-tag-like="true"] {
                 height: auto;
             }
 
-            /* Fix chips for Create Sub-Tasks popup in multi-select input */
+            /* Where: TRANSITION_POPUP (Create Sub-Tasks transition). When: multi-select field customfield_10891 has chips. What: chips are at least 180px wide. */
             [data-testid="issue-transition.ui.modal.field-renderer.field.customfield_10891"] {
                 div[data-multi-value-tag-like="true"] {
                     height: auto;
@@ -296,13 +290,13 @@
                 }
             }
 
-            /* Hide Jira Cloud text in the main nav bar */
+            /* Where: every page (top navigation bar). When: always. What: hides the "Jira Cloud" text next to the logo. */
             [data-testid="atlassian-navigation--product-home--container--title"] {
                 display: none !important;
             }
 
 
-            /* CREATE REVIEW button */
+            /* Where: DEV_DETAILS_MODAL (header). When: modal is open. What: styles the "Create review" button. */
             #userjs-development-log-button {
                 margin-inline-end: 0.75rem;
                 padding: 0.25rem 0.6rem;
@@ -317,10 +311,14 @@
             }
 
 
-            /* Extra Summary info */
+            /* Where: WORK_ITEM_VIEW, BOARD_MODAL (breadcrumbs row). When: always. What: inline layout for the breadcrumbs, copy button and parent summary. */
+            *:has(> #userjs-copy-ticket-button),
             *:has(> #userjs-parent-summary) {
+                display: flex !important;
+                align-items: center;
                 min-width: 0;
             }
+            [data-component-selector="breadcrumbs-wrapper"]:has(~ #userjs-copy-ticket-button),
             [data-component-selector="breadcrumbs-wrapper"]:has(~ #userjs-parent-summary) {
                 flex: 0 0 auto;
             }
@@ -334,36 +332,94 @@
                 text-overflow: ellipsis;
             }
 
-            /* Hide Space breadcrumbs */
+            /* Where: WORK_ITEM_VIEW (breadcrumbs). When: always. What: hides the Space / project item in the breadcrumbs. */
             [data-component-selector="breadcrumbs-wrapper"] {
-                div:has(~ [data-testid="issue.views.issue-base.foundation.breadcrumbs.project.container"]) {
-                    display: none;
-                }
                 [data-testid="issue.views.issue-base.foundation.breadcrumbs.project.container"] {
                     display: none;
                 }
             }
 
 
-            /* Date Calendar widget */
-            [data-testid="issue.common.component.legacy-date-time.date-time-picker--datepicker--calendar--week"] > [role="gridcell"] > [aria-label*="Sunday"] {
-                color: #ff00007a;
-            }
-            [data-testid="issue.common.component.legacy-date-time.date-time-picker--datepicker--calendar--week"] > [role="gridcell"] > [aria-label*="Saturday"] {
+            /* Where: CALENDAR_POPUP (any date picker, e.g. Due date in TRANSITION_POPUP or Target Date in WORK_ITEM_VIEW). When: the calendar is open. What: Saturday and Sunday shown in red. */
+            [data-testid$="--calendar--week"] > [role="gridcell"] > [aria-label*="Sunday"],
+            [data-testid$="--calendar--week"] > [role="gridcell"] > [aria-label*="Saturday"] {
                 color: #ff00007a;
             }
 
 
-            /* Gap between fields in side panel */
-            [data-testid="issue-view-product-templates-item-list.ui.sortable-item-list.droppable-container"] {
-                row-gap: 0 !important;
+            /* Where: WORK_ITEM_VIEW, BOARD_MODAL (Details side panel). When: always. What: reduces horizontal padding on the Details content wrapper and its fields, and adds a dashed separator line between fields. */
+            [data-testid="work-item-layout.details-section-wrapper"] > div div:has([data-testid="work-item.ui.components.tab.details-content"]) {
+                padding-left: 2px !important;
+                padding-right: 2px !important;
             }
-            [data-component-selector="jira-issue-field-heading-field-wrapper"] {
+            [data-testid="work-item.ui.components.tab.details-content"] [data-testid^="work-item-field."][data-testid$="-field"] {
+                padding-inline: 4px !important;
+                min-height: 0 !important;
                 border-bottom: 1px dashed #7e818896;
             }
+            [data-testid="work-item.ui.components.tab.details-content"] [data-testid^="work-item-field."][data-testid$="-field"] > div > div {
+                margin-block: 2px !important;
+                min-height: 0 !important;
+            }
+
+            /* Where: WORK_ITEM_VIEW, BOARD_MODAL (right sidebar). When: always. What: larger panel names (Details, Development, Automation, Apps). The text sits in a leaf span with its own font-size, so that span is targeted. */
+            [data-testid="work-item-layout.details-section-collapsible-section"] span:not(:has(*)),
+            [data-testid="work-item-layout.automation-section-collapsible-section"] span:not(:has(*)),
+            [data-testid="work-item-layout.layout-sidebar.ecosystem-apps-collapsible-section"] span:not(:has(*)),
+            [data-testid="work-item-layout.layout-sidebar.reorder-section.dev"] h2 {
+                font-size: 18px !important;
+                line-height: 24px !important;
+            }
+
+            /* Where: WORK_ITEM_VIEW, BOARD_MODAL (Details side panel, Assignee field). When: hovering over the Assignee field. What: makes the "Assign to me" button colorful and twice wider (48px instead of 24px). */
+            [data-testid="field-assignee-assign-to-me.button"] {
+                width: 48px !important;
+                min-width: 48px !important;
+                background: linear-gradient(135deg, #f43f5e, #8b5cf6, #06b6d4) !important;
+                color: #ffffff !important;
+                border-radius: 4px !important;
+                transition: filter 0.15s ease;
+            }
+            [data-testid="field-assignee-assign-to-me.button"]:hover {
+                filter: brightness(1.15);
+            }
+
+            /* Where: WORK_ITEM_VIEW, BOARD_MODAL (Activity section). When: always. What: enlarges the Activity Show filter buttons (All, Comments, History, Work log, Approvals) and colors Comments and Work log. */
+            [aria-label="Show"] {
+                gap: 6px !important;
+            }
+            [aria-label="Show"] [role="tab"] {
+                height: 26px !important;
+                min-width: 36px !important;
+                padding: 4px 10px !important;
+                font-size: 16px !important;
+                border-radius: 6px !important;
+            }
+            [aria-label="Show"] [role="tab"] svg {
+                width: 20px !important;
+                height: 20px !important;
+            }
+            [aria-label="Show"] [data-testid="work-item-activity-feed.ui.buttons.Comments"] {
+                background-color: #0ea5e933 !important;
+                color: #38bdf8 !important;
+                border: 1px solid #38bdf866 !important;
+            }
+            [aria-label="Show"] [data-testid="work-item-activity-feed.ui.buttons.Comments"][aria-selected="true"] {
+                background-color: #0ea5e955 !important;
+                border-color: #38bdf8 !important;
+            }
+            [aria-label="Show"] [data-testid="work-item-activity-feed.ui.buttons.Worklog"] {
+                background-color: #22c55e33 !important;
+                color: #4ade80 !important;
+                border: 1px solid #4ade8066 !important;
+            }
+            [aria-label="Show"] [data-testid="work-item-activity-feed.ui.buttons.Worklog"][aria-selected="true"] {
+                background-color: #22c55e55 !important;
+                border-color: #4ade80 !important;
+            }
 
 
-            /* Copy ticket info button */
+            /* Where: WORK_ITEM_VIEW, BOARD_MODAL (next to the breadcrumbs). When: always. What: styles the copy ticket and parent button (icon, hover and press effects). */
             #userjs-copy-ticket-button {
                 flex: 0 0 auto;
                 display: inline-flex;
@@ -398,7 +454,7 @@
                 }
             }
 
-            /* Field named by a validation banner, which Jira does not mark itself */
+            /* Where: TRANSITION_POPUP, CREATE_DIALOG. When: a validation banner says "... is required". What: highlights the field named in the banner (see highlightValidationFields). */
             .userjs-validation-error > label {
                 color: var(--ds-text-danger, #ff8f73) !important;
             }
@@ -406,7 +462,7 @@
                 box-shadow: 0 0 0 2px var(--ds-border-danger, #f87462);
                 border-radius: 6px;
             }
-            /* Create dialog fields nest the label, so highlight the whole row */
+            /* Where: CREATE_DIALOG. When: the field label is nested inside its row. What: highlights the whole row instead of only the label. */
             .userjs-validation-error:not(:has(> label)) {
                 box-shadow: 0 0 0 2px var(--ds-border-danger, #f87462);
                 border-radius: 6px;
@@ -415,12 +471,12 @@
                 color: var(--ds-text-danger, #ff8f73) !important;
             }
 
-            /* */
+            /* Where: DEV_DETAILS_MODAL. When: modal is open. What: widens the modal to 95% of the viewport width. */
             [data-testid="development-details.main.modal-dialog"] {
                 --modal-dialog-width: 95vw !important;
             }
 
-            /* Commit reviews column in the development dialog */
+            /* Where: DEV_DETAILS_MODAL (Commits tab). When: the Reviews column is injected. What: styling for the Reviews column and its status badges. */
             [data-userjs="commit-reviews-header"],
             [data-userjs="commit-reviews"] {
                 vertical-align: middle;
@@ -484,7 +540,7 @@
                 color: var(--ds-text-danger, #fd9891);
             }
 
-            /* Commit column copy button: reduce gap and align with commit link */
+            /* Where: DEV_DETAILS_MODAL (Commits table). When: a commit row has a copy-hash button. What: aligns the copy button with the commit link. */
             [data-testid="development-details.main.commits-tab.repositories.commits-table"] td:has(button [aria-label*="Copy commit hash"]) > span > div {
                 align-items: center !important;
                 gap: 4px !important;
@@ -505,7 +561,7 @@
                 opacity: 1 !important;
             }
 
-            /* Hide fields toggle */
+            /* Where: WORK_ITEM_VIEW, BOARD_MODAL (header toolbar). When: always. What: styles the Hide fields toggle button and its popover panel. */
             #userjs-hide-fields-button {
                 position: relative;
                 flex: 0 0 auto;
@@ -591,6 +647,8 @@
         </style>`);
     }
 
+    // Where: DEV_DETAILS_MODAL (modal header). When: modal opened from a work item's Development panel. What: adds the "Create review" button, which opens the review form with the issue key and summary.
+    // The summary is read from the work item heading (WORK_ITEM_VIEW and BOARD_MODAL).
     function addDevelopmentLogButton() {
         const titleSelector = '[data-testid="development-details.main.details-header.development-details-header-title"]';
         const buttonId = 'userjs-development-log-button';
@@ -640,7 +698,7 @@
         }
 
         const getIssueSummary = () => {
-            const heading = document.querySelector('[data-testid="issue.views.issue-base.foundation.summary.heading"]');
+            const heading = document.querySelector('[data-testid="work.item.summary.heading"], [data-testid="issue.views.issue-base.foundation.summary.heading"]');
             return heading ? heading.textContent.trim() : '';
         }
 
@@ -648,6 +706,8 @@
         inject();
     }
 
+    // Where: WORK_ITEM_VIEW, BOARD_MODAL (next to the breadcrumbs). When: the work item has a parent. What: shows the parent summary text after the breadcrumbs, and removes it when there is no parent.
+    // Re-checked on every DOM change.
     function showParentTicketSummary() {
         const parentSelector = '[data-testid="issue-field-parent.ui.view-link"]';
         const breadcrumbsSelector = '[data-component-selector="breadcrumbs-wrapper"]';
@@ -699,6 +759,8 @@
         inject();
     }
 
+    // Where: WORK_ITEM_VIEW, BOARD_MODAL (next to the breadcrumbs). When: always. What: copy button that puts "KEY: summary" and "PARENT-KEY: parent summary" on the clipboard.
+    // The summary is read from the work item heading.
     function addCopyTicketButton() {
         const buttonId = 'userjs-copy-ticket-button';
         const breadcrumbsSelector = '[data-component-selector="breadcrumbs-wrapper"]';
@@ -755,7 +817,7 @@
         }
 
         const getIssueSummary = () => {
-            const heading = document.querySelector('[data-testid="issue.views.issue-base.foundation.summary.heading"]');
+            const heading = document.querySelector('[data-testid="work.item.summary.heading"], [data-testid="issue.views.issue-base.foundation.summary.heading"]');
             return heading ? heading.textContent.trim() : '';
         }
 
@@ -772,20 +834,19 @@
 
         const copyText = (text) => {
             if (page.navigator.clipboard && page.navigator.clipboard.writeText) {
-                return page.navigator.clipboard.writeText(text).catch(() => {
-                    return copied ? Promise.resolve() : Promise.reject(new Error('copy failed'));
-                });
+                return page.navigator.clipboard.writeText(text);
             }
 
-            return copied ? Promise.resolve() : Promise.reject(new Error('copy failed'));
+            return Promise.reject(new Error('copy failed'));
         }
 
         new MutationObserver(inject).observe(document.body, { childList: true, subtree: true });
         inject();
     }
 
-    // Keep every backlog card mounted so Ctrl+F can find tickets that are scrolled out of view.
+    // Where: BACKLOG. When: page loads and cards are rendered. What: keeps every backlog card mounted so Ctrl+F can find cards that are scrolled out of view.
     // FastVirtualList drops rows outside a ~400px overscan. The export is a getter, so it has to be redefined.
+    // Matches Jira's minified module name and the useOverscanHeight* export at runtime, since both names change between releases.
     function fixBacklogCardVirtualization() {
         const scrollerSelector = '[data-testid="software-backlog.backlog-content.scrollable"]';
         const listSelector = '[data-testid^="software-backlog.card-list.id-"] ul';
@@ -793,7 +854,7 @@
         const state = new WeakMap();
         let overscanPatched = false;
 
-        const findOverscanModuleId = () => {
+        const findOverscanTarget = () => {
             const root = document.querySelector('[data-testid^="software-backlog.card-list.id-"]');
             if (!root) {
                 return null;
@@ -807,9 +868,9 @@
             let fiber = root[fiberKey];
             for (let i = 0; fiber && i < 40; i++) {
                 if (typeof fiber.type === 'function') {
-                    const match = Function.prototype.toString.call(fiber.type).match(/r\("([^"]+)"\)\.useOverscanHeight/);
+                    const match = Function.prototype.toString.call(fiber.type).match(/\b[a-zA-Z_$][\w$]*\("([^"]+)"\)\.(useOverscanHeight\w*)/);
                     if (match) {
-                        return match[1];
+                        return { moduleId: match[1], exportName: match[2] };
                     }
                 }
                 fiber = fiber.return;
@@ -823,11 +884,12 @@
                 return true;
             }
 
-            const moduleId = findOverscanModuleId();
-            if (!moduleId) {
+            const target = findOverscanTarget();
+            if (!target) {
                 return false;
             }
 
+            const { moduleId, exportName } = target;
             const requireNames = Object.getOwnPropertyNames(page).filter((name) => name.indexOf('parcelRequire') === 0);
             for (let i = 0; i < requireNames.length; i++) {
                 let mod;
@@ -837,27 +899,27 @@
                     continue;
                 }
 
-                if (!mod || typeof mod.useOverscanHeight !== 'function') {
+                if (!mod || typeof mod[exportName] !== 'function') {
                     continue;
                 }
-                if (mod.useOverscanHeight.__userjsPatched) {
+                if (mod[exportName].__userjsPatched) {
                     overscanPatched = true;
                     return true;
                 }
 
-                const original = mod.useOverscanHeight;
+                const original = mod[exportName];
                 const patched = (started) => {
                     original(started);
                     return 10000000;
                 };
                 patched.__userjsPatched = true;
 
-                const descriptor = Object.getOwnPropertyDescriptor(mod, 'useOverscanHeight');
+                const descriptor = Object.getOwnPropertyDescriptor(mod, exportName);
                 if (!descriptor || !descriptor.configurable) {
                     continue;
                 }
 
-                Object.defineProperty(mod, 'useOverscanHeight', {
+                Object.defineProperty(mod, exportName, {
                     configurable: true,
                     enumerable: true,
                     get: () => patched
@@ -993,6 +1055,7 @@
         scan();
     }
 
+    // Where: TRANSITION_POPUP, CREATE_DIALOG. When: after submitting with a missing required field. What: marks the field named in Jira's validation banner.
     // Jira prints the missing field in a banner and leaves the control unmarked.
     // Transition: "Field Fix versions is required."
     // Create: "Discovery Phase" and "Discovery Activity" are both required.
@@ -1083,6 +1146,7 @@
         schedule();
     }
 
+    // Where: DEV_DETAILS_MODAL (Commits tab). When: DevDetailsDialog data is loaded (on modal open) or a Files button is clicked. What: adds a Reviews column to each commit row.
     // The commits table omits reviews. DevDetailsDialog already returns them on each commit.
     function addCommitReviewsColumn() {
         const tableSelector = '[data-testid="development-details.main.commits-tab.repositories.commits-table"] table';
@@ -1299,7 +1363,7 @@
             });
             return list;
         };
-8
+
         // Fixed px widths fit the content of each column. An empty entry leaves Message
         // unset so it takes all the remaining width. Order: Author, Commit, Message, Date, Files, Reviews, Action.
         const columnWidths = ['34px', '110px', '', '110px', '50px', '180px', '100px'];
@@ -1513,35 +1577,39 @@
         schedule();
     }
 
+    // Where: WORK_ITEM_VIEW, BOARD_MODAL (Hide fields popover). When: a checkbox is checked (state saved with GM_setValue). What: list of hide rules, grouped by where they appear.
     // Hide rules from jira-cloud-menu.user.js. Each checkbox adds its rule.
     function getHideFieldGroups() {
-        const issueField = (id, label, selector) => ({
+        const issueField = (id, label, fieldKey) => ({
             id: id,
             label: label,
-            css: '#issue-view-layout-templates-tabs-0-tab ._30huDKYbGa._24h04i2Njc._034jHtYbGa._2O5Vij7dHp._3YEZNO7dHp._1bHrqEAEMG._1mT5xdRAKS:has('
-                + selector
-                + '){display:none}'
+            css: '[data-testid^="work-item-field."][data-testid*=".'
+                + fieldKey
+                + '."][data-testid$="-field"]{display:none}'
         });
 
         return [{
             label: 'Primary fields',
             items: [
-                issueField('status-comments', 'Status Comments', '[data-testid="issue.views.field.rich-text.customfield_10777"]'),
-                issueField('notes', 'Notes', '[aria-label="Notes, edit"]'),
-                issueField('reason-for-escalation', 'Reason for escalation across company', '[aria-label="Reason for escalation across company, edit"]'),
-                issueField('qsm-qpsm-key', 'QSM / QPSM Key', '[data-testid="issue.views.field.rich-text.customfield_11312"]'),
-                issueField('closed-remedial-actions', 'Closed Remedial Actions', '[data-testid="issue.views.field.rich-text.customfield_10431"]'),
-                issueField('recurrence-count', 'Recurrence Count', '[data-testid="issue.views.field.rich-text.customfield_10430"]'),
-                issueField('event-date-validation', 'Event Date Validation', '[data-testid="issue.views.field.rich-text.customfield_10429"]'),
-                issueField('customer-resolution', 'Customer Resolution', '[data-testid="issue.views.field.rich-text.customfield_11388"]')
+                // Where: WORK_ITEM_VIEW, BOARD_MODAL (Key details and Details panel). When: checkbox checked. What: hides the primary field, matched by its customfield id.
+                issueField('status-comments', 'Status Comments', 'customfield_10777'),
+                issueField('notes', 'Notes', 'customfield_10858'),
+                issueField('reason-for-escalation', 'Reason for escalation across company', 'customfield_10392'),
+                issueField('qsm-qpsm-key', 'QSM / QPSM Key', 'customfield_11312'),
+                issueField('closed-remedial-actions', 'Closed Remedial Actions', 'customfield_10431'),
+                issueField('recurrence-count', 'Recurrence Count', 'customfield_10430'),
+                issueField('event-date-validation', 'Event Date Validation', 'customfield_10429'),
+                issueField('customer-resolution', 'Customer Resolution', 'customfield_11388')
             ]
         }, {
             label: 'Side panel fields',
             items: [{
+                // Where: WORK_ITEM_VIEW, BOARD_MODAL (Development panel, right sidebar). When: checkbox checked. What: hides the "Connect development tools" item.
                 id: 'connect-dev-tools',
                 label: 'Connect development tools',
                 css: '[data-vc="development-context-panel-body"] [data-testid="summary-development-field.ui.summary.connect-dev-tools-summary-item.summary-item"]{display:none}'
             }, {
+                // Where: WORK_ITEM_VIEW, BOARD_MODAL (Development panel, right sidebar). When: checkbox checked. What: hides the "Open in coding tool" item.
                 id: 'open-in-coding-tool',
                 label: 'Open in coding tool',
                 css: '[data-vc="development-context-panel-body"] [data-testid="development-summary-development-field.ui.summary.deeplink-summary-item.summary-item"]{display:none}'
@@ -1549,40 +1617,43 @@
         }, {
             label: 'Primary Panels',
             items: [{
+                // Where: WORK_ITEM_VIEW, BOARD_MODAL (Zephyr panel under Key details). When: checkbox checked. What: hides the Zephyr test panel.
                 id: 'zephyr',
                 label: 'Zephyr',
                 css: 'div:has(> [data-testid="issue-view-ecosystem.forge.issue-panel"]){display:none}'
-            }, {
-                id: 'agents',
-                label: 'Agents',
-                css: 'div:has(> [data-testid="ai-agent-sessions.title-container"]:nth-child(2)){display:none}'
             }]
         }, {
             label: 'Side panels',
             items: [{
+                // Where: WORK_ITEM_VIEW, BOARD_MODAL (right sidebar). When: checkbox checked. What: hides the Details section (fields list).
                 id: 'details',
                 label: 'Details',
-                css: '[data-testid="issue-view-layout-templates-views.ui.context.visible-hidden.ui.context-group.container.details-group"]{display:none}'
+                css: '[data-testid="work-item-layout.layout-sidebar.reorder-section.details"]{display:none !important}'
             }, {
+                // Where: WORK_ITEM_VIEW, BOARD_MODAL (right sidebar). When: checkbox checked. What: hides the Development section (branches, commits, builds).
                 id: 'development',
                 label: 'Development',
-                css: '[data-testid="issue-view-layout-templates-views.ui.context.visible-hidden.ui.context-group.container.development-context-panel"]{display:none}'
+                css: '[data-testid="work-item-layout.layout-sidebar.reorder-section.dev"]{display:none !important}'
             }, {
-                id: 'more-fields',
-                label: 'More Fields',
-                css: '[data-testid="issue-view-layout-templates-views.ui.context.visible-hidden.ui.context-group.container.secondary-context-items"]{display:none}'
-            }, {
+                // Where: WORK_ITEM_VIEW, BOARD_MODAL (right sidebar). When: checkbox checked. What: hides the Automation section.
                 id: 'automation',
                 label: 'Automation',
-                css: '[data-testid="issue-view-layout-templates-views.ui.context.visible-hidden.ui.ecosystem-context-group.container.automation-issue-audit-log-panel"]{display:none}'
+                css: '[data-testid="work-item-layout.layout-sidebar.reorder-section.automation"]{display:none !important}'
             }, {
+                // Where: WORK_ITEM_VIEW, BOARD_MODAL (right sidebar). When: checkbox checked. What: hides the entire Apps section (including Out Of Office and Structure).
+                id: 'apps',
+                label: 'Apps',
+                css: '[data-testid="work-item-layout.layout-sidebar.reorder-section.apps"]{display:none !important}'
+            }, {
+                // Where: WORK_ITEM_VIEW, BOARD_MODAL (Apps section, right sidebar). When: checkbox checked. What: hides the Out Of Office app panel.
                 id: 'out-of-office',
                 label: 'Out Of Office',
-                css: '[data-testid^="issue-view-layout-templates-views.ui.context.visible-hidden.ui.ecosystem-context-group.container."][data-testid$="static/out-of-office-issue-context"]{display:none}'
+                css: '[data-testid^="issue-view-layout-group.common.ui.collapsible-group-factory.context-group-"][data-testid$="static/out-of-office-issue-context"]{display:none !important}'
             }, {
+                // Where: WORK_ITEM_VIEW, BOARD_MODAL (Apps section, right sidebar). When: checkbox checked. What: hides the Structure (OKR) app panel.
                 id: 'structure',
                 label: 'Structure',
-                css: '[data-testid^="issue-view-layout-templates-views.ui.context.visible-hidden.ui.ecosystem-context-group.container."][data-testid$="static/okr-issue-context"]{display:none}'
+                css: '[data-testid^="issue-view-layout-group.common.ui.collapsible-group-factory.context-group-"][data-testid$="static/okr-issue-context"]{display:none !important}'
             }]
         }];
     }
@@ -1652,8 +1723,10 @@
             .join('\n');
     }
 
+    // Where: WORK_ITEM_VIEW, BOARD_MODAL (header toolbar, after the Agents button). When: always; re-checked on every DOM change. What: adds the Hide fields eye button and its popover.
+    // Anchored after the last visible toolbar button (usually Agents), with fallbacks to older toolbar selectors.
     function addHideFieldsButton() {
-        const triggerSelector = '[data-testid="issue-view-foundation.quick-add.quick-add-items-compact.apps-button-dropdown--trigger"]';
+        const triggerSelector = '[data-testid="work-item-agents-button.button"], [data-testid="work-item-layout.layout-header.content-panel-quick-action--trigger"], [data-testid="issue-view-foundation.quick-add.quick-add-items-compact.apps-button-dropdown--trigger"]';
         const buttonId = 'userjs-hide-fields-button';
         const panelId = 'userjs-hide-fields-panel';
 
@@ -1824,6 +1897,74 @@
         page.addEventListener('scroll', reposition, true);
         new MutationObserver(inject).observe(document.body, { childList: true, subtree: true });
         inject();
+    }
+
+    // Where: WORK_ITEM_VIEW, BOARD_MODAL (Description field). When: a ticket is opened with a truncated description. What: clicks "Show full description" once so the full description is visible initially while keeping the Show/Hide toggle functional.
+    function expandDescriptionInitially() {
+        const toggleSelector = '[data-testid="description-field.description-truncation.toggle"]';
+        const handled = new WeakSet();
+        const attempts = new WeakMap();
+
+        document.addEventListener('click', (event) => {
+            if (!event.isTrusted) {
+                return;
+            }
+            const toggle = event.target && event.target.closest && event.target.closest(toggleSelector);
+            if (toggle) {
+                handled.add(toggle);
+            }
+        }, true);
+
+        const isCollapsed = (toggle) => {
+            const expanded = toggle.getAttribute('aria-expanded');
+            if (expanded !== null) {
+                return expanded === 'false';
+            }
+            return /^show full description$/i.test(toggle.textContent.trim());
+        };
+
+        const tryExpand = (toggle) => {
+            if (!toggle.isConnected || handled.has(toggle)) {
+                return;
+            }
+            if (!isCollapsed(toggle)) {
+                handled.add(toggle);
+                return;
+            }
+
+            const count = (attempts.get(toggle) || 0) + 1;
+            if (count > 30) {
+                handled.add(toggle);
+                return;
+            }
+            attempts.set(toggle, count);
+
+            if (toggle.getClientRects().length) {
+                toggle.click();
+            }
+
+            setTimeout(() => {
+                if (!toggle.isConnected || handled.has(toggle)) {
+                    return;
+                }
+                if (!isCollapsed(toggle)) {
+                    handled.add(toggle);
+                } else {
+                    tryExpand(toggle);
+                }
+            }, 150);
+        };
+
+        const scan = () => {
+            document.querySelectorAll(toggleSelector).forEach((toggle) => {
+                if (!handled.has(toggle) && !attempts.has(toggle)) {
+                    tryExpand(toggle);
+                }
+            });
+        };
+
+        new MutationObserver(scan).observe(document.body, { childList: true, subtree: true });
+        scan();
     }
 
 })();
