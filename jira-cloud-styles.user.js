@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         JIRA Cloud Styles
 // @namespace    https://qad.atlassian.net/
-// @version      2026-12-21
+// @version      2026-12-21.1
 // @description  try to take over the world!
 // @author       yvasyl@softserveinc.com
 // @match        https://qad.atlassian.net/*
@@ -384,12 +384,27 @@
                 filter: brightness(1.15);
             }
 
+            /* Where: WORK_ITEM_VIEW, BOARD_MODAL (Activity section, worklog entries). When: an entry is hovered or focused. What: enlarges the Edit and Delete icon buttons (36px instead of 20px) and their icons (20px instead of 12px). */
+            button[aria-label="Edit"],
+            button[aria-label="Delete"] {
+                width: 26px !important;
+                height: 26px !important;
+                min-width: 26px !important;
+                padding: 6px !important;
+                border-radius: 6px !important;
+            }
+            button[aria-label="Edit"] svg,
+            button[aria-label="Delete"] svg {
+                width: 20px !important;
+                height: 20px !important;
+            }
+
             /* Where: WORK_ITEM_VIEW, BOARD_MODAL (Activity section). When: always. What: enlarges the Activity Show filter buttons (All, Comments, History, Work log, Approvals) and colors Comments and Work log. */
             [aria-label="Show"] {
                 gap: 6px !important;
             }
             [aria-label="Show"] [role="tab"] {
-                height: 26px !important;
+                height: 24px !important;
                 min-width: 36px !important;
                 padding: 4px 10px !important;
                 font-size: 16px !important;
@@ -397,7 +412,6 @@
             }
             [aria-label="Show"] [role="tab"] svg {
                 width: 20px !important;
-                height: 20px !important;
             }
             [aria-label="Show"] [data-testid="work-item-activity-feed.ui.buttons.Comments"] {
                 background-color: #0ea5e933 !important;
