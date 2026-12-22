@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         JIRA Cloud Styles
 // @namespace    https://qad.atlassian.net/
-// @version      2026-12-21.1
+// @version      2026-12-22
 // @description  try to take over the world!
 // @author       yvasyl@softserveinc.com
 // @match        https://qad.atlassian.net/*
@@ -311,25 +311,59 @@
             }
 
 
-            /* Where: WORK_ITEM_VIEW, BOARD_MODAL (breadcrumbs row). When: always. What: inline layout for the breadcrumbs, copy button and parent summary. */
-            *:has(> #userjs-copy-ticket-button),
-            *:has(> #userjs-parent-summary) {
+            /* Where: WORK_ITEM_VIEW, BOARD_MODAL (breadcrumbs row). When: always. What: inline layout for the breadcrumbs and copy button. */
+            *:has(> #userjs-copy-ticket-button) {
                 display: flex !important;
                 align-items: center;
                 min-width: 0;
             }
-            [data-component-selector="breadcrumbs-wrapper"]:has(~ #userjs-copy-ticket-button),
-            [data-component-selector="breadcrumbs-wrapper"]:has(~ #userjs-parent-summary) {
+            [data-component-selector="breadcrumbs-wrapper"]:has(~ #userjs-copy-ticket-button) {
                 flex: 0 0 auto;
             }
-            #userjs-parent-summary {
-                flex: 1 1 0;
+
+            /* Where: WORK_ITEM_VIEW, BOARD_MODAL (above the summary field). When: the work item has a parent. What: full-width parent summary row above the summary and toolbar buttons. */
+            *:has(> #userjs-parent-summary) {
+                flex-wrap: wrap !important;
                 min-width: 0;
-                font-size: 12px;
+            }
+            #userjs-parent-summary {
+                display: flex;
+                align-items: center;
+                gap: 6px;
+                flex: 0 0 100%;
+                width: 0;
+                min-width: 100%;
+                font-size: 16px;
+                line-height: 1.4;
                 opacity: 0.8;
+            }
+            .userjs-parent-summary-text {
+                min-width: 0;
                 white-space: nowrap;
                 overflow: hidden;
                 text-overflow: ellipsis;
+            }
+            .userjs-summary-icon {
+                flex: 0 0 auto;
+                width: 18px;
+                height: 18px;
+                display: block;
+            }
+
+            /* Where: WORK_ITEM_VIEW, BOARD_MODAL (work item summary heading). When: always. What: smaller, whiter font and issue-type icon for the summary read view. */
+            [data-testid="issue-field-single-line-text-inline-edit-heading.ui.single-line-text-heading.read-view"] {
+                display: flex !important;
+                align-items: flex-start;
+                gap: 6px;
+            }
+            [data-testid="issue-field-single-line-text-inline-edit-heading.ui.single-line-text-heading.read-view"] > .userjs-summary-icon {
+                width: 16px;
+                height: 16px;
+                margin-top: 3px;
+            }
+            html[data-color-mode="dark"] [data-testid="issue-field-single-line-text-inline-edit-heading.ui.single-line-text-heading.read-view"],
+            html[data-color-mode="dark"] [data-testid="issue-field-single-line-text-inline-edit-heading.ui.single-line-text-heading.read-view"] h1 {
+                color: #ffffff !important;
             }
 
             /* Where: WORK_ITEM_VIEW (breadcrumbs). When: always. What: hides the Space / project item in the breadcrumbs. */
@@ -360,6 +394,9 @@
             [data-testid="work-item.ui.components.tab.details-content"] [data-testid^="work-item-field."][data-testid$="-field"] > div > div {
                 margin-block: 2px !important;
                 min-height: 0 !important;
+            }
+            [data-testid="work-item.ui.components.tab.details-content"] [data-testid^="work-item-field."][data-testid$="-field"] label[data-testid$=".label"] {
+                transform: none !important;
             }
 
             /* Where: WORK_ITEM_VIEW, BOARD_MODAL (right sidebar). When: always. What: larger panel names (Details, Development, Automation, Apps). The text sits in a leaf span with its own font-size, so that span is targeted. */
@@ -720,17 +757,50 @@
         inject();
     }
 
-    // Where: WORK_ITEM_VIEW, BOARD_MODAL (next to the breadcrumbs). When: the work item has a parent. What: shows the parent summary text after the breadcrumbs, and removes it when there is no parent.
+    // Where: WORK_ITEM_VIEW, BOARD_MODAL (before the summary field wrapper). When: the work item has a parent. What: shows the parent summary text (with its issue-type icon) before the summary field, and adds the current issue-type icon to the summary read view.
     // Re-checked on every DOM change.
     function showParentTicketSummary() {
         const parentSelector = '[data-testid="issue-field-parent.ui.view-link"]';
-        const breadcrumbsSelector = '[data-component-selector="breadcrumbs-wrapper"]';
+        const summaryWrapperSelector = '[data-testid="work-item-layout.layout-header.summary-field-wrapper"]';
+        const readViewSelector = '[data-testid="issue-field-single-line-text-inline-edit-heading.ui.single-line-text-heading.read-view"]';
+        const parentIconSelector = '[data-component-selector="breadcrumbs-wrapper"] [data-testid="issue.views.issue-base.foundation.issue-parent-switcher.button"] img';
+        const currentIconSelector = '[data-component-selector="breadcrumbs-wrapper"] [data-testid*="issue-type"] img';
         const summaryId = 'userjs-parent-summary';
+        const currentIconId = 'userjs-current-summary-icon';
         let lastSummary = null;
 
+        const syncIcon = (container, iconId, sourceImg) => {
+            let icon = container.querySelector('#' + iconId);
+            if (!sourceImg || !sourceImg.src) {
+                if (icon) {
+                    icon.remove();
+                }
+                return;
+            }
+            if (!icon) {
+                icon = document.createElement('img');
+                icon.id = iconId;
+                icon.className = 'userjs-summary-icon';
+            }
+            if (icon.src !== sourceImg.src) {
+                icon.src = sourceImg.src;
+            }
+            if (icon.alt !== (sourceImg.alt || '')) {
+                icon.alt = sourceImg.alt || '';
+            }
+            if (container.firstElementChild !== icon) {
+                container.prepend(icon);
+            }
+        };
+
         const inject = () => {
-            const breadcrumbs = document.querySelector(breadcrumbsSelector);
-            if (!breadcrumbs) {
+            const readView = document.querySelector(readViewSelector);
+            if (readView) {
+                syncIcon(readView, currentIconId, document.querySelector(currentIconSelector));
+            }
+
+            const summaryWrapper = document.querySelector(summaryWrapperSelector);
+            if (!summaryWrapper) {
                 return;
             }
 
@@ -741,7 +811,7 @@
                 ? parentLink.textContent.trim().replace(/^[A-Z][A-Z0-9]+-\d+\s+/, '')
                 : '';
 
-            if (!breadcrumbs || !summary) {
+            if (!summary) {
                 if (summaryEl) {
                     summaryEl.remove();
                 }
@@ -754,12 +824,22 @@
                 summaryEl.id = summaryId;
             }
 
-            if (breadcrumbs.parentElement.lastElementChild !== summaryEl) {
-                breadcrumbs.parentElement.appendChild(summaryEl);
+            let textEl = summaryEl.querySelector('.userjs-parent-summary-text');
+            if (!textEl) {
+                textEl = document.createElement('span');
+                textEl.className = 'userjs-parent-summary-text';
+                summaryEl.textContent = '';
+                summaryEl.appendChild(textEl);
             }
 
-            if (summaryEl.textContent !== summary) {
-                summaryEl.textContent = summary;
+            syncIcon(summaryEl, 'userjs-parent-summary-icon', document.querySelector(parentIconSelector));
+
+            if (summaryWrapper.previousElementSibling !== summaryEl) {
+                summaryWrapper.before(summaryEl);
+            }
+
+            if (textEl.textContent !== summary) {
+                textEl.textContent = summary;
                 summaryEl.title = summary;
             }
 
