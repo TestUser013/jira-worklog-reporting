@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         JIRA Cloud Styles
 // @namespace    https://qad.atlassian.net/
-// @version      2026-12-22
+// @version      2026-12-23
 // @description  try to take over the world!
 // @author       yvasyl@softserveinc.com
 // @match        https://qad.atlassian.net/*
@@ -28,6 +28,9 @@
 
     const page = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
 
+    const domChangeCallbacks = [];
+    let domChangeTimer = null;
+
     blockAtlassianRegistration();
 
     const start = () => {
@@ -37,16 +40,44 @@
         showParentTicketSummary();
         addCopyTicketButton();
         addHideFieldsButton();
-        fixBacklogCardVirtualization();
         highlightValidationFields();
         addCommitReviewsColumn();
         expandDescriptionInitially();
+        renderBacklogInitially();
     };
 
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', start);
     } else {
         start();
+    }
+
+    // Where: every page. When: the page DOM changes. What: runs the registered callbacks after DOM changes settle (debounced), using one observer shared by all features.
+    function onDomChange(callback) {
+        domChangeCallbacks.push(callback);
+        if (domChangeCallbacks.length > 1) {
+            return;
+        }
+
+        const debounceMs = 100;
+
+        const run = () => {
+            domChangeTimer = null;
+            domChangeCallbacks.forEach((item) => {
+                try {
+                    item();
+                } catch (error) {
+                    console.error('JIRA Cloud Styles:', error);
+                }
+            });
+        };
+
+        new MutationObserver(() => {
+            if (domChangeTimer !== null) {
+                clearTimeout(domChangeTimer);
+            }
+            domChangeTimer = setTimeout(run, debounceMs);
+        }).observe(document.body, { childList: true, subtree: true, characterData: true });
     }
 
     // Where: every page on qad.atlassian.net. When: runs at document-start, before Jira loads. What: blocks Atlassian registration requests (xp.atlassian.com/v1/rgstr).
@@ -143,9 +174,10 @@
                 display: none;
             }
 
-            /* Where: BOARD, BACKLOG. When: always. What: removes the top padding above the board/backlog navigation. */
+            /* Where: BOARD, BACKLOG. When: always. What: removes the top padding above the board/backlog navigation and reduces its height (74px instead of 104px). */
             #ak-project-view-navigation > div {
                 padding-top: 0 !important;
+                min-height: 74px !important;
             }
 
             /* Where: BOARD. When: always. What: vertical gap between swimlanes (rows of stories). */
@@ -208,19 +240,91 @@
                 max-height: calc(100svh - var(--userjs-gap) * 2) !important;
             }
 
-            /* Where: BOARD (card footer). When: always, on every card. What: larger issue key on the same row as the remaining icons when there is enough room, wrapping to a second row otherwise. */
+            /* Where: BOARD (card). When: always, on every card. What: compacts vertical margins, places passive fields (labels, estimates, etc.) on one wrapping row, and puts the larger issue key on the same footer row as the remaining icons when there is enough room. */
             [data-testid="board.content.cell.card.card-color-line"] {
-                grid-auto-rows: auto !important;
+                display: flex !important;
+                flex-wrap: wrap !important;
+                align-items: center !important;
+                padding-bottom: 4px !important;
+            }
+            [data-testid="board.content.cell.card.card-color-line"] > * {
+                margin-bottom: 4px !important;
+            }
+            [data-testid="board.content.cell.card.card-color-line"] > :first-child {
+                margin-top: 4px !important;
+                position: relative !important;
+                grid-template-columns: 1fr !important;
+                padding-right: 6px !important;
+            }
+            [data-testid="board.content.cell.card.card-color-line"] > :first-child > :first-child > :first-child::before {
+                display: none !important;
+            }
+            [data-testid="board.content.cell.card.card-color-line"] > :first-child > :first-child > :nth-child(2) {
+                right: 26px !important;
+            }
+            [data-testid="board.content.cell.card.card-color-line"] > :first-child > :nth-child(2) {
+                position: absolute !important;
+                top: 0 !important;
+                right: 4px !important;
+                z-index: 1 !important;
+            }
+            [data-testid="board.content.cell.card.card-color-line"] > :first-child > :first-child > :nth-child(2) button,
+            [data-testid="board.content.cell.card.card-color-line"] > :first-child > :nth-child(2) button {
+                background-color: #ffffff !important;
+                border: 1px solid #dcdfe4 !important;
+                border-radius: 3px !important;
+            }
+            [data-testid="board.content.cell.card.card-color-line"] > :first-child > :first-child > :nth-child(2) button:hover,
+            [data-testid="board.content.cell.card.card-color-line"] > :first-child > :nth-child(2) button:hover {
+                background-color: #dcdfe4 !important;
+                border-color: #b3b9c4 !important;
+            }
+            html[data-color-mode="dark"] [data-testid="board.content.cell.card.card-color-line"] > :first-child > :first-child > :nth-child(2) button,
+            html[data-color-mode="dark"] [data-testid="board.content.cell.card.card-color-line"] > :first-child > :nth-child(2) button {
+                background-color: #22272b !important;
+                border-color: #454f59 !important;
+            }
+            html[data-color-mode="dark"] [data-testid="board.content.cell.card.card-color-line"] > :first-child > :first-child > :nth-child(2) button:hover,
+            html[data-color-mode="dark"] [data-testid="board.content.cell.card.card-color-line"] > :first-child > :nth-child(2) button:hover {
+                background-color: #38414a !important;
+                border-color: #738496 !important;
+            }
+            [data-testid="board.content.cell.card.card-color-line"] > :last-child {
+                margin-bottom: 0 !important;
+            }
+            [data-testid="board.content.cell.card.card-color-line"] > :not([data-board-card-passive-field]) {
+                flex: 0 0 100% !important;
+                max-width: 100% !important;
+                box-sizing: border-box !important;
+            }
+            [data-testid="board.content.cell.card.card-color-line"] > [data-board-card-passive-field] {
+                flex: 0 1 auto !important;
+                max-width: 100% !important;
+                padding-right: 0 !important;
+                box-sizing: border-box !important;
+            }
+            /* Where: BOARD (card footer). When: always, for cards that show days-in-column. What: smaller clock icon and day text, tighter gap between them. */
+            [data-testid="board.content.cell.card.card-color-line"] [aria-label*="day in column"],
+            [data-testid="board.content.cell.card.card-color-line"] [aria-label*="days in column"] {
+                font-size: 10px !important;
+                gap: 2px !important;
+            }
+            [data-testid="board.content.cell.card.card-color-line"] [aria-label*="day in column"] svg,
+            [data-testid="board.content.cell.card.card-color-line"] [aria-label*="days in column"] svg {
+                width: 10px !important;
+                height: 10px !important;
             }
             [data-testid="board.content.cell.card.card-color-line"] > div:last-child {
                 flex-wrap: wrap !important;
                 align-items: center !important;
                 row-gap: 0.25rem !important;
-                column-gap: 0.5rem !important;
+                column-gap: 4px !important;
+                padding-inline: 8px !important;
 
                 > div:first-child {
                     flex: 1 0 auto !important;
                     align-items: center !important;
+                    gap: 4px !important;
 
                     a {
                         font-size: 1.15rem !important;
@@ -234,6 +338,7 @@
                     flex: 0 0 auto !important;
                     margin-left: auto !important;
                     justify-content: flex-end !important;
+                    gap: 4px !important;
                 }
             }
 
@@ -274,6 +379,11 @@
             }
             [data-component-selector="jira-issue-view-common-component-resize-handle"] {
                 margin-inline: -8px !important;
+            }
+
+            /* Where: WORK_ITEM_VIEW, BOARD_MODAL (Description field). When: always. What: reserves 24px for the hover "More actions" button so hovering over the description or its images does not shrink the content and cause a layout jump. */
+            [data-testid="work-item-field.rich-text.description.trailing-actions"] {
+                min-width: 24px !important;
             }
 
 
@@ -753,7 +863,7 @@
             return heading ? heading.textContent.trim() : '';
         }
 
-        new MutationObserver(inject).observe(document.body, { childList: true, subtree: true });
+        onDomChange(inject);
         inject();
     }
 
@@ -845,11 +955,10 @@
 
             if (summary !== lastSummary) {
                 lastSummary = summary;
-                console.log('Parent ticket summary:', summary);
             }
         };
 
-        new MutationObserver(inject).observe(document.body, { childList: true, subtree: true });
+        onDomChange(inject);
         inject();
     }
 
@@ -934,219 +1043,8 @@
             return Promise.reject(new Error('copy failed'));
         }
 
-        new MutationObserver(inject).observe(document.body, { childList: true, subtree: true });
+        onDomChange(inject);
         inject();
-    }
-
-    // Where: BACKLOG. When: page loads and cards are rendered. What: keeps every backlog card mounted so Ctrl+F can find cards that are scrolled out of view.
-    // FastVirtualList drops rows outside a ~400px overscan. The export is a getter, so it has to be redefined.
-    // Matches Jira's minified module name and the useOverscanHeight* export at runtime, since both names change between releases.
-    function fixBacklogCardVirtualization() {
-        const scrollerSelector = '[data-testid="software-backlog.backlog-content.scrollable"]';
-        const listSelector = '[data-testid^="software-backlog.card-list.id-"] ul';
-        const attached = new WeakSet();
-        const state = new WeakMap();
-        let overscanPatched = false;
-
-        const findOverscanTarget = () => {
-            const root = document.querySelector('[data-testid^="software-backlog.card-list.id-"]');
-            if (!root) {
-                return null;
-            }
-
-            const fiberKey = Object.keys(root).find((key) => key.indexOf('__reactFiber') === 0);
-            if (!fiberKey) {
-                return null;
-            }
-
-            let fiber = root[fiberKey];
-            for (let i = 0; fiber && i < 40; i++) {
-                if (typeof fiber.type === 'function') {
-                    const match = Function.prototype.toString.call(fiber.type).match(/\b[a-zA-Z_$][\w$]*\("([^"]+)"\)\.(useOverscanHeight\w*)/);
-                    if (match) {
-                        return { moduleId: match[1], exportName: match[2] };
-                    }
-                }
-                fiber = fiber.return;
-            }
-
-            return null;
-        };
-
-        const patchOverscan = () => {
-            if (overscanPatched) {
-                return true;
-            }
-
-            const target = findOverscanTarget();
-            if (!target) {
-                return false;
-            }
-
-            const { moduleId, exportName } = target;
-            const requireNames = Object.getOwnPropertyNames(page).filter((name) => name.indexOf('parcelRequire') === 0);
-            for (let i = 0; i < requireNames.length; i++) {
-                let mod;
-                try {
-                    mod = page[requireNames[i]](moduleId);
-                } catch (error) {
-                    continue;
-                }
-
-                if (!mod || typeof mod[exportName] !== 'function') {
-                    continue;
-                }
-                if (mod[exportName].__userjsPatched) {
-                    overscanPatched = true;
-                    return true;
-                }
-
-                const original = mod[exportName];
-                const patched = (started) => {
-                    original(started);
-                    return 10000000;
-                };
-                patched.__userjsPatched = true;
-
-                const descriptor = Object.getOwnPropertyDescriptor(mod, exportName);
-                if (!descriptor || !descriptor.configurable) {
-                    continue;
-                }
-
-                Object.defineProperty(mod, exportName, {
-                    configurable: true,
-                    enumerable: true,
-                    get: () => patched
-                });
-                overscanPatched = true;
-                return true;
-            }
-
-            return false;
-        };
-
-        const revealAll = (scroller) => {
-            const info = state.get(scroller);
-            if (!info || info.revealed || info.kicking || !patchOverscan()) {
-                return;
-            }
-
-            const max = scroller.scrollHeight - scroller.clientHeight;
-            info.revealed = true;
-            if (max < 1) {
-                return;
-            }
-
-            info.kicking = true;
-            const y = scroller.scrollTop;
-            const next = y < max ? y + 1 : y - 1;
-            scroller.scrollTop = next;
-            requestAnimationFrame(() => {
-                requestAnimationFrame(() => {
-                    if (Math.abs(scroller.scrollTop - next) < 2) {
-                        scroller.scrollTop = y;
-                    }
-                    setTimeout(() => {
-                        info.kicking = false;
-                        kick(scroller);
-                    }, 350);
-                });
-            });
-        };
-
-        const emptyVisibleLists = (scroller) => {
-            const view = scroller.getBoundingClientRect();
-            if (view.height < 40) {
-                return [];
-            }
-
-            return [...scroller.querySelectorAll(listSelector)].filter((ul) => {
-                if (ul.children.length > 0 || !(parseFloat(ul.style.height) > 0)) {
-                    return false;
-                }
-
-                const rect = ul.getBoundingClientRect();
-                return rect.bottom > view.top + 8 && rect.top < view.bottom - 8;
-            });
-        };
-
-        const kick = (scroller) => {
-            const info = state.get(scroller);
-            if (!info || info.kicking) {
-                return;
-            }
-
-            const empty = emptyVisibleLists(scroller);
-            const signature = empty
-                .map((ul) => ul.style.height + '@' + Math.round(ul.getBoundingClientRect().top))
-                .join('|');
-
-            if (!empty.length) {
-                info.attempts = 0;
-                info.signature = '';
-                return;
-            }
-
-            if (signature !== info.signature) {
-                info.signature = signature;
-                info.attempts = 0;
-            }
-
-            const max = scroller.scrollHeight - scroller.clientHeight;
-            if (max < 1 || info.attempts >= 6) {
-                return;
-            }
-
-            info.attempts += 1;
-            info.kicking = true;
-            const y = scroller.scrollTop;
-            const next = y < max ? y + 1 : y - 1;
-            scroller.scrollTop = next;
-
-            requestAnimationFrame(() => {
-                requestAnimationFrame(() => {
-                    if (Math.abs(scroller.scrollTop - next) < 2) {
-                        scroller.scrollTop = y;
-                    }
-                    setTimeout(() => {
-                        info.kicking = false;
-                        kick(scroller);
-                    }, 350);
-                });
-            });
-        };
-
-        const schedule = (scroller) => {
-            const info = state.get(scroller);
-            clearTimeout(info.timer);
-            info.timer = setTimeout(() => {
-                revealAll(scroller);
-                kick(scroller);
-            }, 60);
-        };
-
-        const attach = (scroller) => {
-            if (attached.has(scroller)) {
-                return;
-            }
-
-            attached.add(scroller);
-            state.set(scroller, { attempts: 0, kicking: false, timer: 0, signature: '', revealed: false });
-            new MutationObserver(() => schedule(scroller)).observe(scroller, {
-                childList: true,
-                subtree: true,
-                attributes: true,
-                attributeFilter: ['style']
-            });
-            schedule(scroller);
-        };
-
-        const scan = () => {
-            document.querySelectorAll(scrollerSelector).forEach(attach);
-        };
-
-        new MutationObserver(scan).observe(document.body, { childList: true, subtree: true });
-        scan();
     }
 
     // Where: TRANSITION_POPUP, CREATE_DIALOG. When: after submitting with a missing required field. What: marks the field named in Jira's validation banner.
@@ -1159,7 +1057,6 @@
         const fieldSelector = '[data-testid*="field-renderer.field."]:not([data-testid$="--label"]), [data-testid*="form-field"]:not([data-testid$="--label"])';
         const fieldNamePattern = /(?:^|[\n.])\s*(?:Field\s+)?["']?(.+?)["']?\s+is required/gi;
         const quotedNamePattern = /["']([^"']+)["']/g;
-        let scheduled = false;
 
         const normalize = (value) => value
             .replace(/\*/g, '')
@@ -1189,7 +1086,6 @@
         };
 
         const apply = () => {
-            scheduled = false;
             const marked = new Set();
             const banners = document.querySelectorAll(messageSelector);
 
@@ -1228,16 +1124,8 @@
             });
         };
 
-        const schedule = () => {
-            if (scheduled) {
-                return;
-            }
-            scheduled = true;
-            requestAnimationFrame(apply);
-        };
-
-        new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true, characterData: true });
-        schedule();
+        onDomChange(apply);
+        apply();
     }
 
     // Where: DEV_DETAILS_MODAL (Commits tab). When: DevDetailsDialog data is loaded (on modal open) or a Files button is clicked. What: adds a Reviews column to each commit row.
@@ -1247,8 +1135,36 @@
         const reviewsByIssueId = new Map();
         const issueIdByKey = new Map();
         const attemptsByKey = new Map();
+        const maxCachedIssues = 50;
         let inflightKey = '';
         let scheduled = false;
+
+        // Maps keep insertion order, so re-adding an entry makes it the newest one.
+        const touch = (map, key, value) => {
+            map.delete(key);
+            map.set(key, value);
+        };
+
+        // Both maps are cleared together, otherwise the attempt limit could block a dropped issue from loading again.
+        const forgetKey = (key) => {
+            issueIdByKey.delete(key);
+            attemptsByKey.delete(key);
+        };
+
+        const trimCaches = () => {
+            while (reviewsByIssueId.size > maxCachedIssues) {
+                const oldestId = reviewsByIssueId.keys().next().value;
+                reviewsByIssueId.delete(oldestId);
+                [...issueIdByKey].forEach(([key, issueId]) => {
+                    if (issueId === oldestId) {
+                        forgetKey(key);
+                    }
+                });
+            }
+            while (attemptsByKey.size > maxCachedIssues) {
+                forgetKey(attemptsByKey.keys().next().value);
+            }
+        };
 
         const asList = (value) => {
             if (!value) {
@@ -1293,11 +1209,9 @@
                 return;
             }
 
-            let reviews = reviewsByIssueId.get(issueId);
-            if (!reviews) {
-                reviews = new Map();
-                reviewsByIssueId.set(issueId, reviews);
-            }
+            const reviews = reviewsByIssueId.get(issueId) || new Map();
+            touch(reviewsByIssueId, issueId, reviews);
+            trimCaches();
 
             commits.forEach((commit) => {
                 const displayId = String(commit.displayId);
@@ -1383,15 +1297,20 @@
         if (page.XMLHttpRequest.prototype.send && !page.XMLHttpRequest.prototype.send.__userjsDevDetails) {
             const originalOpen = page.XMLHttpRequest.prototype.open;
             const originalSend = page.XMLHttpRequest.prototype.send;
-            page.XMLHttpRequest.prototype.open = function(method, url) {
+            const patchedOpen = function(method, url) {
                 this.__userjsUrl = url;
                 return originalOpen.apply(this, arguments);
             };
+            if (originalOpen.__userjsBlockRgstr) {
+                patchedOpen.__userjsBlockRgstr = true;
+            }
+            patchedOpen.__userjsDevDetails = true;
+            page.XMLHttpRequest.prototype.open = patchedOpen;
             const patchedSend = function(body) {
                 if (isDevDetails(this.__userjsUrl, body)) {
                     this.addEventListener('load', function() {
                         captureResponse(typeof body === 'string' ? body : '', this.responseText);
-                    });
+                    }, { once: true });
                 }
                 return originalSend.apply(this, arguments);
             };
@@ -1592,7 +1511,8 @@
             }
 
             inflightKey = key;
-            attemptsByKey.set(key, (attemptsByKey.get(key) || 0) + 1);
+            touch(attemptsByKey, key, (attemptsByKey.get(key) || 0) + 1);
+            trimCaches();
 
             const issueIdPromise = knownIssueId
                 ? Promise.resolve(knownIssueId)
@@ -1647,6 +1567,7 @@
                 return;
             }
 
+            touch(reviewsByIssueId, issueId, reviews);
             tables.forEach((table) => paintTable(table, reviews));
         };
 
@@ -1667,20 +1588,26 @@
             restoreForJira(reviewsRoot(button));
         }, true);
 
-        new MutationObserver(schedule).observe(document.body, { childList: true, subtree: true });
+        onDomChange(paint);
         schedule();
     }
 
     // Where: WORK_ITEM_VIEW, BOARD_MODAL (Hide fields popover). When: a checkbox is checked (state saved with GM_setValue). What: list of hide rules, grouped by where they appear.
     // Hide rules from jira-cloud-menu.user.js. Each checkbox adds its rule.
     function getHideFieldGroups() {
-        const issueField = (id, label, fieldKey) => ({
-            id: id,
-            label: label,
-            css: '[data-testid^="work-item-field."][data-testid*=".'
+        const issueField = (id, label, fieldKey) => {
+            const fieldSelector = '[data-testid^="work-item-field."][data-testid*=".'
                 + fieldKey
-                + '."][data-testid$="-field"]{display:none}'
-        });
+                + '."][data-testid$="-field"]';
+            return {
+                id: id,
+                label: label,
+                css: fieldSelector
+                    + ',[data-testid^="work-item-dynamic-field-mapper."] > div:has('
+                    + fieldSelector
+                    + '){display:none}'
+            };
+        };
 
         return [{
             label: 'Primary fields',
@@ -1688,12 +1615,62 @@
                 // Where: WORK_ITEM_VIEW, BOARD_MODAL (Key details and Details panel). When: checkbox checked. What: hides the primary field, matched by its customfield id.
                 issueField('status-comments', 'Status Comments', 'customfield_10777'),
                 issueField('notes', 'Notes', 'customfield_10858'),
+                issueField('workarounds', 'Workarounds', 'customfield_10776'),
                 issueField('reason-for-escalation', 'Reason for escalation across company', 'customfield_10392'),
                 issueField('qsm-qpsm-key', 'QSM / QPSM Key', 'customfield_11312'),
                 issueField('closed-remedial-actions', 'Closed Remedial Actions', 'customfield_10431'),
                 issueField('recurrence-count', 'Recurrence Count', 'customfield_10430'),
                 issueField('event-date-validation', 'Event Date Validation', 'customfield_10429'),
                 issueField('customer-resolution', 'Customer Resolution', 'customfield_11388')
+            ]
+        }, {
+            label: 'Details fields',
+            items: [
+                // Where: WORK_ITEM_VIEW, BOARD_MODAL (Details panel, right sidebar). When: checkbox checked. What: hides the Details field, matched by its field key.
+                issueField('detail-assignee', 'Assignee', 'assignee'),
+                issueField('detail-reporter', 'Reporter', 'reporter'),
+                issueField('detail-labels', 'Labels', 'labels.labels'),
+                issueField('detail-original-estimate', 'Original estimate', 'timeoriginalestimate'),
+                issueField('detail-time-tracking', 'Time tracking', 'timetracking'),
+                issueField('detail-components', 'Components', 'components'),
+                issueField('detail-sprint', 'Sprint', 'customfield_10021'),
+                issueField('detail-team', 'Team', 'customfield_10001'),
+                issueField('detail-scrum-team', 'Scrum Team', 'customfield_10809'),
+                issueField('detail-parent', 'Parent', 'parent'),
+                issueField('detail-severity', 'Severity', 'customfield_10390'),
+                issueField('detail-priority', 'Priority', 'priority'),
+                issueField('detail-story-points', 'Story Points', 'customfield_10023'),
+                issueField('detail-fix-versions', 'Fix versions', 'fixVersions'),
+                issueField('detail-qad-project-id', 'QAD Project ID', 'customfield_10790'),
+                issueField('detail-sub-components', 'Sub Components', 'customfield_11027'),
+                issueField('detail-complexity', 'Complexity', 'customfield_10871'),
+                issueField('detail-discovery-phase', 'Discovery Phase', 'customfield_10822'),
+                issueField('detail-discovery-activity', 'Discovery Activity', 'customfield_10785'),
+                issueField('detail-doc-impact', 'Doc Impact', 'customfield_10416'),
+                issueField('detail-target-date', 'Target Date', 'customfield_10798'),
+                issueField('detail-name', 'Name', 'customfield_11073'),
+                issueField('detail-target-end', 'Target end', 'customfield_10029'),
+                issueField('detail-target-start', 'Target start', 'customfield_10028'),
+                issueField('detail-product-line', 'Product Line', 'customfield_10796'),
+                issueField('detail-product', 'Product', 'customfield_10778'),
+                issueField('detail-product-version', 'Product Version', 'customfield_10775'),
+                issueField('detail-escalated', 'Escalated', 'customfield_10380'),
+                issueField('detail-open-age', 'Open Age', 'customfield_10426'),
+                issueField('detail-open-duration', 'Open Duration', 'customfield_11389'),
+                issueField('detail-open-period', 'Open Period', 'customfield_11139'),
+                issueField('detail-due-date', 'Due date', 'duedate'),
+                issueField('detail-task-number', 'Task Number', 'customfield_10892'),
+                issueField('detail-theme', 'Theme', 'customfield_10904'),
+                issueField('detail-escalation-date', 'Escalation Date', 'customfield_10422'),
+                issueField('detail-escalation-type', 'Escalation Type', 'customfield_10372'),
+                issueField('detail-aha-url', 'Aha! URL', 'customfield_10863'),
+                issueField('detail-reason-for-hold', 'Reason for Hold', 'customfield_11138'),
+                issueField('detail-customer-name', 'Customer Name', 'customfield_11044'),
+                issueField('detail-customers', 'Customer(s)', 'customfield_10417'),
+                issueField('detail-sprint-rank', 'Sprint Rank', 'customfield_10427'),
+                issueField('detail-severity-of-risk', 'Severity of Risk', 'customfield_10428'),
+                issueField('detail-queued-date', 'Queued Date', 'customfield_11391'),
+                issueField('detail-fixed-date', 'Fixed Date', 'customfield_11390')
             ]
         }, {
             label: 'Side panel fields',
@@ -1844,6 +1821,15 @@
             panel.style.visibility = '';
         };
 
+        const reposition = () => {
+            const button = document.getElementById(buttonId);
+            const panel = document.getElementById(panelId);
+            if (!button || !panel || panel.hidden) {
+                return;
+            }
+            positionPanel(button, panel);
+        };
+
         const setOpen = (button, open) => {
             const panel = document.getElementById(panelId);
             if (!panel) {
@@ -1852,8 +1838,12 @@
             button.setAttribute('aria-expanded', open ? 'true' : 'false');
             if (open) {
                 positionPanel(button, panel);
+                page.addEventListener('resize', reposition);
+                page.addEventListener('scroll', reposition, true);
             } else {
                 panel.hidden = true;
+                page.removeEventListener('resize', reposition);
+                page.removeEventListener('scroll', reposition, true);
             }
         };
 
@@ -1958,6 +1948,8 @@
                 setOpen(button, false);
             } else {
                 panel.hidden = true;
+                page.removeEventListener('resize', reposition);
+                page.removeEventListener('scroll', reposition, true);
             }
         });
 
@@ -1975,21 +1967,12 @@
                 button.focus();
             } else {
                 panel.hidden = true;
+                page.removeEventListener('resize', reposition);
+                page.removeEventListener('scroll', reposition, true);
             }
         });
 
-        const reposition = () => {
-            const button = document.getElementById(buttonId);
-            const panel = document.getElementById(panelId);
-            if (!button || !panel || panel.hidden) {
-                return;
-            }
-            positionPanel(button, panel);
-        };
-
-        page.addEventListener('resize', reposition);
-        page.addEventListener('scroll', reposition, true);
-        new MutationObserver(inject).observe(document.body, { childList: true, subtree: true });
+        onDomChange(inject);
         inject();
     }
 
@@ -2057,7 +2040,67 @@
             });
         };
 
-        new MutationObserver(scan).observe(document.body, { childList: true, subtree: true });
+        onDomChange(scan);
+        scan();
+    }
+
+    // Where: BACKLOG. When: the backlog is opened, once per backlog. What: scrolls the list by 1px and back, so Jira renders the work items it otherwise leaves blank until the first scroll.
+    // Jira ignores a synthetic scroll event, so the position has to really change. Retried because Jira may attach its scroll listener after the first cards appear.
+    function renderBacklogInitially() {
+        const scrollableSelector = '[data-testid="software-backlog.backlog-content.scrollable"]';
+        const cardSelector = '[data-testid^="software-backlog.card-list.card.content-container."]';
+        const maxAttempts = 10;
+        const retryMs = 300;
+        const handledPaths = new WeakMap();
+
+        const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+        const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+        const nudge = async (scrollable, path) => {
+            const countCards = () => scrollable.querySelectorAll(cardSelector).length;
+            let count = countCards();
+
+            for (let attempt = 0; attempt < maxAttempts; attempt++) {
+                await wait(retryMs);
+                // A non-zero position means the user has already scrolled, so Jira has rendered the list.
+                if (!scrollable.isConnected || page.location.pathname !== path || scrollable.scrollTop !== 0) {
+                    return;
+                }
+
+                // Nudge only when the count is stable, so growth after it is not Jira's own initial loading.
+                const previousCount = count;
+                count = countCards();
+                if (count !== previousCount) {
+                    continue;
+                }
+
+                scrollable.scrollTop = 1;
+                await nextFrame();
+                await nextFrame();
+                // Keep the position if the user scrolled in the meantime.
+                if (scrollable.scrollTop > 1) {
+                    return;
+                }
+                scrollable.scrollTop = 0;
+
+                await wait(retryMs);
+                if (countCards() > count) {
+                    return;
+                }
+            }
+        };
+
+        const scan = () => {
+            const scrollable = document.querySelector(scrollableSelector);
+            const path = page.location.pathname;
+            if (!scrollable || handledPaths.get(scrollable) === path || !scrollable.querySelector(cardSelector)) {
+                return;
+            }
+            handledPaths.set(scrollable, path);
+            nudge(scrollable, path);
+        };
+
+        onDomChange(scan);
         scan();
     }
 
