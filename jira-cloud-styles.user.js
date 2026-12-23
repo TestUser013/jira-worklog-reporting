@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         JIRA Cloud Styles
 // @namespace    https://qad.atlassian.net/
-// @version      2026-12-23.1
+// @version      2026-12-23.2
 // @description  try to take over the world!
 // @author       yvasyl@softserveinc.com
 // @match        https://qad.atlassian.net/*
@@ -224,8 +224,25 @@
                     order: -2;
                 }
                 /* Place the parent story's Status dropdown immediately after the issue key, before the summary. */
+                /* flex-shrink: 0 stops a long summary from squeezing the status, so its text is not cut off. */
                 > span:has(> button[aria-label^="Status:"]) {
                     order: -1;
+                    flex-shrink: 0 !important;
+                }
+                /* Same minimum width for short statuses (Test, Work); longer ones grow to fit their text. */
+                /* Verify: group by Sub-task and confirm each group status is at least 72px wide with its full text visible, also next to a long summary. */
+                > span > button[aria-label^="Status:"] {
+                    min-width: 72px !important;
+
+                    /* Content wrapper (status text + down icon): fills the whole button width. */
+                    > span {
+                        flex: 1 1 auto !important;
+                    }
+                    /* Down icon: pushed to the right edge of the button instead of following the text. */
+                    /* Verify: the down icons of short statuses (Test, Work) sit at the right edge of the button. */
+                    > span > span:last-child {
+                        margin-inline-start: auto !important;
+                    }
                 }
             }
 
@@ -335,7 +352,7 @@
                 border-color: #454f59 !important;
             }
             html[data-color-mode="dark"] [data-testid="board.content.cell.card.card-color-line"] > :first-child > :first-child > :nth-child(2) button:hover,
-            html[data-testid="board.content.cell.card.card-color-line"] > :first-child > :nth-child(2) button:hover {
+            html[data-color-mode="dark"] [data-testid="board.content.cell.card.card-color-line"] > :first-child > :nth-child(2) button:hover {
                 background-color: #38414a !important;
                 border-color: #738496 !important;
             }
