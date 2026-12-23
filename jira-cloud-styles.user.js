@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         JIRA Cloud Styles
 // @namespace    https://qad.atlassian.net/
-// @version      2026-12-23
+// @version      2026-12-23.1
 // @description  try to take over the world!
 // @author       yvasyl@softserveinc.com
 // @match        https://qad.atlassian.net/*
@@ -31,9 +31,17 @@
     const domChangeCallbacks = [];
     let domChangeTimer = null;
 
+    // Declared before the first applyHideFieldStyles() call, which reads it at document-start.
+    const HIDDEN_FIELDS_KEY = 'userjs-hide-fields';
+
     blockAtlassianRegistration();
 
+    // Applied at document-start, so the page is styled from the first paint.
+    applyHideFieldStyles();
+    createStyles();
+
     const start = () => {
+        // Repeated to move both style elements after the styles Jira added to <head> while loading.
         applyHideFieldStyles();
         createStyles();
         addDevelopmentLogButton();
@@ -81,6 +89,7 @@
     }
 
     // Where: every page on qad.atlassian.net. When: runs at document-start, before Jira loads. What: blocks Atlassian registration requests (xp.atlassian.com/v1/rgstr).
+    // Verify: confirm window.fetch / XMLHttpRequest.prototype.open / navigator.sendBeacon have __userjsBlockRgstr set and no failed xp.atlassian.com/v1/rgstr requests appear in Network tab.
     function blockAtlassianRegistration() {
         const blockedUrl = 'https://xp.atlassian.com/v1/rgstr';
 
@@ -140,8 +149,28 @@
         }
     }
 
+    // Where: every page. When: styles are applied. What: creates the style element or moves the existing one to the end of <head> (<html> while <head> does not exist yet), and updates its text only when it changed.
+    function setStyle(id, css) {
+        const parent = document.head || document.documentElement;
+        if (!parent) {
+            return;
+        }
+
+        let style = document.getElementById(id);
+        if (!style) {
+            style = document.createElement('style');
+            style.id = id;
+        }
+        if (style.textContent !== css) {
+            style.textContent = css;
+        }
+        if (style.parentNode !== parent || parent.lastElementChild !== style) {
+            parent.appendChild(style);
+        }
+    }
+
     function createStyles() {
-        document.head.insertAdjacentHTML('beforeend', `<style id="userjs">
+        setStyle('userjs', `
 
             /* Where: all pages. When: always. What: shared gap variables used by the modal and board rules. */
             :root {
@@ -151,10 +180,12 @@
 
 
             /* Where: BOARD. When: always, on the Board. What: outer padding of the quick filters bar and the gap below it. */
+            /* Targets the quick-filters bar container on the Board (identified via the assignee filter inside it). */
             main:has([data-testid="board.content.board-wrapper"]) div:has(> div > div > [data-testid="filters.ui.filters.assignee.stateless.assignee-filter"]) {
                 padding-inline: var(--userjs-gap-small) !important;
                 padding-block: 0 !important;
             }
+            /* Targets the parent flex/grid container wrapping the quick filters and the board columns to shrink the vertical gap between them. */
             div:has(> div > div > [data-testid="board.content.board-wrapper"]) {
                 row-gap: var(--userjs-gap-small) !important;
             }
@@ -187,37 +218,46 @@
 
             /* Where: BOARD_SUBTASK_GROUPING. When: only when the board is grouped by Sub-task (Group: Sub-task). What: orders the group header as icon, key, status first, then summary, sub-tasks, epic and assignee. */
             [data-testid="board.content.board-wrapper"] [role="heading"]:has(> span > button[aria-label^="Status:"]) {
+                /* Move issue-type icon (div[role="presentation"]) and issue key link (a) to the very front. */
                 > div[role="presentation"],
                 > a {
                     order: -2;
                 }
+                /* Place the parent story's Status dropdown immediately after the issue key, before the summary. */
                 > span:has(> button[aria-label^="Status:"]) {
                     order: -1;
                 }
             }
 
             /* Where: BACKLOG. When: only while the Search backlog box contains text. What: compacts vertical gaps and hides empty lists, the inline create row, the divider and the workload-by-assignee trigger. */
+            /* :not(:placeholder-shown) matches only when the search input has user text. */
             [data-ssr-placeholder-replace="backlog-content-container"]:has(input[data-testid="software-filters.ui.stateless.search-field"]:not(:placeholder-shown)) {
+                /* Hide sprint/backlog sections that have 0 matching items. */
                 [data-testid="software-backlog.backlog-content.scrollable"] {
                     li:has([data-testid="software-backlog.card-list.fast-virtual-list.empty-card-list"]) {
                         display: none !important;
                     }
                 }
+                /* Remove spacing below each sprint/backlog list container. */
                 [data-testid*="software-backlog.card-list.container"] {
                     margin-bottom: 0 !important;
                 }
+                /* Hide the "+ Create" inline row at the bottom of each list. */
                 [data-testid="software-backlog.card-list.inline-work-item-create.trigger-wrapper"] {
                     display: none !important;
                 }
+                /* Hide horizontal dividers between lists. */
                 [data-testid="software-backlog.card-list.divider.container"] {
                     display: none !important;
                 }
+                /* Hide the "Workload by assignee" header button container. */
                 [data-testid*="software-backlog.card-list.container"] div:has([data-testid="software-backlog.card-list.work-load-by-assignee.entry-point-button-trigger"]) {
                     display: none !important;
                 }
             }
 
             /* Where: BOARD_MODAL (modal shown over BOARD after clicking a card). When: modal is open (URL has selectedIssue= and issueViewVariant=modern). What: full-size modal with a 1rem margin. Legacy selectors kept as fallback. */
+            /* Outer positioner: pins the modal 1rem from all viewport edges (modern: work-item-modal, legacy: issue-modal). */
             div[data-testid="work-item-modal.modal-dialog--positioner"],
             div[data-testid="issue.views.issue-details.issue-modal.modal-dialog--positioner"] {
                 inset-block-start: var(--userjs-gap) !important;
@@ -227,6 +267,7 @@
                 height: calc(100svh - var(--userjs-gap) * 2) !important;
                 max-height: calc(100svh - var(--userjs-gap) * 2) !important;
             }
+            /* Dialog surface: stretches to fill 100% of the positioner. */
             [data-testid="work-item-modal.modal-dialog"],
             [data-testid="issue.views.issue-details.issue-modal.modal-dialog"] {
                 width: 100% !important;
@@ -234,6 +275,7 @@
                 height: 100% !important;
                 max-height: 100% !important;
             }
+            /* Direct child wrapper inside the positioner/dialog: keeps inner scrollable panes aligned with the full viewport height. */
             div[data-testid="work-item-modal.modal-dialog--positioner"] > div,
             [data-testid="issue.views.issue-details.issue-modal.modal-dialog"] > div {
                 height: calc(100svh - var(--userjs-gap) * 2) !important;
@@ -241,33 +283,40 @@
             }
 
             /* Where: BOARD (card). When: always, on every card. What: compacts vertical margins, places passive fields (labels, estimates, etc.) on one wrapping row, and puts the larger issue key on the same footer row as the remaining icons when there is enough room. */
+            /* Card inner container: switches from vertical stack to wrapping flex so passive-field chips can sit side-by-side. */
             [data-testid="board.content.cell.card.card-color-line"] {
                 display: flex !important;
                 flex-wrap: wrap !important;
                 align-items: center !important;
                 padding-bottom: 4px !important;
             }
+            /* Tight vertical spacing between card rows. */
             [data-testid="board.content.cell.card.card-color-line"] > * {
                 margin-bottom: 4px !important;
             }
+            /* Summary header row (:first-child): single-column grid so summary text uses the full card width instead of reserving a column for hover buttons. */
             [data-testid="board.content.cell.card.card-color-line"] > :first-child {
                 margin-top: 4px !important;
                 position: relative !important;
                 grid-template-columns: 1fr !important;
                 padding-right: 6px !important;
             }
+            /* Removes Jira's fade/spacer pseudo-element before the summary text. */
             [data-testid="board.content.cell.card.card-color-line"] > :first-child > :first-child > :first-child::before {
                 display: none !important;
             }
+            /* Inline-edit pencil button wrapper: offset left of the "..." menu button when hovering the card. */
             [data-testid="board.content.cell.card.card-color-line"] > :first-child > :first-child > :nth-child(2) {
                 right: 26px !important;
             }
+            /* Card "..." actions button wrapper: floats over the top-right corner of the summary row instead of taking grid space. */
             [data-testid="board.content.cell.card.card-color-line"] > :first-child > :nth-child(2) {
                 position: absolute !important;
                 top: 0 !important;
                 right: 4px !important;
                 z-index: 1 !important;
             }
+            /* Light-mode surface and border for the floating edit / "..." buttons so they stay legible over summary text. */
             [data-testid="board.content.cell.card.card-color-line"] > :first-child > :first-child > :nth-child(2) button,
             [data-testid="board.content.cell.card.card-color-line"] > :first-child > :nth-child(2) button {
                 background-color: #ffffff !important;
@@ -279,24 +328,28 @@
                 background-color: #dcdfe4 !important;
                 border-color: #b3b9c4 !important;
             }
+            /* Dark-mode surface and border for the same floating edit / "..." buttons. */
             html[data-color-mode="dark"] [data-testid="board.content.cell.card.card-color-line"] > :first-child > :first-child > :nth-child(2) button,
             html[data-color-mode="dark"] [data-testid="board.content.cell.card.card-color-line"] > :first-child > :nth-child(2) button {
                 background-color: #22272b !important;
                 border-color: #454f59 !important;
             }
             html[data-color-mode="dark"] [data-testid="board.content.cell.card.card-color-line"] > :first-child > :first-child > :nth-child(2) button:hover,
-            html[data-color-mode="dark"] [data-testid="board.content.cell.card.card-color-line"] > :first-child > :nth-child(2) button:hover {
+            html[data-testid="board.content.cell.card.card-color-line"] > :first-child > :nth-child(2) button:hover {
                 background-color: #38414a !important;
                 border-color: #738496 !important;
             }
+            /* Footer row (:last-child): no extra bottom margin. */
             [data-testid="board.content.cell.card.card-color-line"] > :last-child {
                 margin-bottom: 0 !important;
             }
+            /* Non-passive rows (summary, footer, etc.) each span the full 100% card width. */
             [data-testid="board.content.cell.card.card-color-line"] > :not([data-board-card-passive-field]) {
                 flex: 0 0 100% !important;
                 max-width: 100% !important;
                 box-sizing: border-box !important;
             }
+            /* Passive fields (labels, severity, time estimate, etc.) shrink-to-fit so multiple chips share one row. */
             [data-testid="board.content.cell.card.card-color-line"] > [data-board-card-passive-field] {
                 flex: 0 1 auto !important;
                 max-width: 100% !important;
@@ -314,6 +367,7 @@
                 width: 10px !important;
                 height: 10px !important;
             }
+            /* Card footer row: wraps cleanly when narrow, keeps issue key and right-hand icons on one line when wide enough. */
             [data-testid="board.content.cell.card.card-color-line"] > div:last-child {
                 flex-wrap: wrap !important;
                 align-items: center !important;
@@ -321,6 +375,7 @@
                 column-gap: 4px !important;
                 padding-inline: 8px !important;
 
+                /* Left footer group: issue-type icon + enlarged issue key link. */
                 > div:first-child {
                     flex: 1 0 auto !important;
                     align-items: center !important;
@@ -334,6 +389,7 @@
                     }
                 }
 
+                /* Right footer group: days-in-column, priority icon, assignee avatar (pinned to the right edge). */
                 > div:last-child {
                     flex: 0 0 auto !important;
                     margin-left: auto !important;
@@ -492,27 +548,31 @@
 
 
             /* Where: WORK_ITEM_VIEW, BOARD_MODAL (Details side panel). When: always. What: reduces horizontal padding on the Details content wrapper and its fields, and adds a dashed separator line between fields. */
+            /* Outer padding wrapper around the Details fields list. */
             [data-testid="work-item-layout.details-section-wrapper"] > div div:has([data-testid="work-item.ui.components.tab.details-content"]) {
                 padding-left: 2px !important;
                 padding-right: 2px !important;
             }
+            /* Individual Details field rows (e.g. Assignee, Reporter, Sprint): tighter padding, no min-height, dashed bottom divider. */
             [data-testid="work-item.ui.components.tab.details-content"] [data-testid^="work-item-field."][data-testid$="-field"] {
                 padding-inline: 4px !important;
                 min-height: 0 !important;
                 border-bottom: 1px dashed #7e818896;
             }
+            /* Inner field grid/flex wrapper: compacts vertical spacing between rows. */
             [data-testid="work-item.ui.components.tab.details-content"] [data-testid^="work-item-field."][data-testid$="-field"] > div > div {
                 margin-block: 2px !important;
                 min-height: 0 !important;
             }
+            /* Field label: removes Jira's vertical translateY offset so the label aligns with the compact row. */
             [data-testid="work-item.ui.components.tab.details-content"] [data-testid^="work-item-field."][data-testid$="-field"] label[data-testid$=".label"] {
                 transform: none !important;
             }
 
             /* Where: WORK_ITEM_VIEW, BOARD_MODAL (right sidebar). When: always. What: larger panel names (Details, Development, Automation, Apps). The text sits in a leaf span with its own font-size, so that span is targeted. */
-            [data-testid="work-item-layout.details-section-collapsible-section"] span:not(:has(*)),
-            [data-testid="work-item-layout.automation-section-collapsible-section"] span:not(:has(*)),
-            [data-testid="work-item-layout.layout-sidebar.ecosystem-apps-collapsible-section"] span:not(:has(*)),
+            [data-testid="work-item-layout.details-section-collapsible-section"] span:not(:has(> *)),
+            [data-testid="work-item-layout.automation-section-collapsible-section"] span:not(:has(> *)),
+            [data-testid="work-item-layout.layout-sidebar.ecosystem-apps-collapsible-section"] span:not(:has(> *)),
             [data-testid="work-item-layout.layout-sidebar.reorder-section.dev"] h2 {
                 font-size: 18px !important;
                 line-height: 24px !important;
@@ -678,6 +738,7 @@
                 background: var(--ds-background-neutral, #3d474f);
                 color: var(--ds-text-subtle, #c7d1db);
             }
+            /* Completed / positive review states -> green badge. */
             .userjs-commit-review-status[data-state="CLOSED"],
             .userjs-commit-review-status[data-state="MERGED"],
             .userjs-commit-review-status[data-state="APPROVED"],
@@ -685,6 +746,7 @@
                 background: var(--ds-background-success, #37471f);
                 color: var(--ds-text-success, #d3f1a7);
             }
+            /* Active / in-progress review states -> blue badge. */
             .userjs-commit-review-status[data-state="OPEN"],
             .userjs-commit-review-status[data-state="DRAFT"],
             .userjs-commit-review-status[data-state="REVIEW"],
@@ -693,6 +755,7 @@
                 background: var(--ds-background-information, #1c2b41);
                 color: var(--ds-text-information, #85b8ff);
             }
+            /* Rejected / abandoned review states -> red badge. */
             .userjs-commit-review-status[data-state="DECLINED"],
             .userjs-commit-review-status[data-state="REJECTED"],
             .userjs-commit-review-status[data-state="DEAD"],
@@ -702,20 +765,24 @@
             }
 
             /* Where: DEV_DETAILS_MODAL (Commits table). When: a commit row has a copy-hash button. What: aligns the copy button with the commit link. */
+            /* Flex row holding the commit hash link and the copy-hash button. */
             [data-testid="development-details.main.commits-tab.repositories.commits-table"] td:has(button [aria-label*="Copy commit hash"]) > span > div {
                 align-items: center !important;
                 gap: 4px !important;
             }
+            /* Commit hash link wrapper: prevents Jira's fixed width from pushing the copy button away. */
             [data-testid="development-details.main.commits-tab.repositories.commits-table"] td:has(button [aria-label*="Copy commit hash"]) > span > div > span:first-child {
                 width: auto !important;
                 flex: 0 0 auto !important;
             }
+            /* Copy-hash button wrapper: removes Jira's offset/transform so it sits inline with the hash text. */
             [data-testid="development-details.main.commits-tab.repositories.commits-table"] td:has(button [aria-label*="Copy commit hash"]) div:has(> div > span > button) {
                 margin: 0 !important;
                 padding: 0 !important;
                 transform: none !important;
                 align-items: center !important;
             }
+            /* Reveal the copy-hash button at full opacity whenever the row or cell is hovered or focused. */
             [data-testid="development-details.main.commits-tab.repositories.commits-table"] tr:hover td div:has(> div > span > button),
             [data-testid="development-details.main.commits-tab.repositories.commits-table"] td:hover div:has(> div > span > button),
             [data-testid="development-details.main.commits-tab.repositories.commits-table"] tr:focus-within td div:has(> div > span > button) {
@@ -805,11 +872,12 @@
                 margin: 0.15rem 0 0;
             }
 
-        </style>`);
+        `);
     }
 
     // Where: DEV_DETAILS_MODAL (modal header). When: modal opened from a work item's Development panel. What: adds the "Create review" button, which opens the review form with the issue key and summary.
     // The summary is read from the work item heading (WORK_ITEM_VIEW and BOARD_MODAL).
+    // Verify: open a work item with commits, click "N commit(s)" in Development, confirm "Create review" button appears in the modal header and opens the review form pre-filled with the key and summary.
     function addDevelopmentLogButton() {
         const titleSelector = '[data-testid="development-details.main.details-header.development-details-header-title"]';
         const buttonId = 'userjs-development-log-button';
@@ -869,15 +937,79 @@
 
     // Where: WORK_ITEM_VIEW, BOARD_MODAL (before the summary field wrapper). When: the work item has a parent. What: shows the parent summary text (with its issue-type icon) before the summary field, and adds the current issue-type icon to the summary read view.
     // Re-checked on every DOM change.
+    // Verify: on a child work item, confirm #userjs-parent-summary appears above the summary with the parent icon/text and #userjs-current-summary-icon appears beside the H1; on a work item without a parent, confirm only #userjs-current-summary-icon appears.
     function showParentTicketSummary() {
         const parentSelector = '[data-testid="issue-field-parent.ui.view-link"]';
+        const breadcrumbsSelector = '[data-component-selector="breadcrumbs-wrapper"]';
+        const parentBreadcrumbSelector = '[data-component-selector="breadcrumbs-wrapper"] [data-testid="issue.views.issue-base.foundation.breadcrumbs.parent-issue.item"]';
+        const currentBreadcrumbSelector = '[data-testid="issue.views.issue-base.foundation.breadcrumbs.current-issue.item"]';
         const summaryWrapperSelector = '[data-testid="work-item-layout.layout-header.summary-field-wrapper"]';
         const readViewSelector = '[data-testid="issue-field-single-line-text-inline-edit-heading.ui.single-line-text-heading.read-view"]';
         const parentIconSelector = '[data-component-selector="breadcrumbs-wrapper"] [data-testid="issue.views.issue-base.foundation.issue-parent-switcher.button"] img';
         const currentIconSelector = '[data-component-selector="breadcrumbs-wrapper"] [data-testid*="issue-type"] img';
         const summaryId = 'userjs-parent-summary';
         const currentIconId = 'userjs-current-summary-icon';
-        let lastSummary = null;
+        const summaryByParentKey = new Map();
+        const inflightKeys = new Set();
+        const failedKeys = new Set();
+        const maxCachedParents = 100;
+
+        const rememberParentSummary = (key, summary) => {
+            if (!key || !summary) {
+                return;
+            }
+            summaryByParentKey.delete(key);
+            summaryByParentKey.set(key, summary);
+            while (summaryByParentKey.size > maxCachedParents) {
+                summaryByParentKey.delete(summaryByParentKey.keys().next().value);
+            }
+        };
+
+        const getParentKeyFromBreadcrumbs = () => {
+            const parentItem = document.querySelector(parentBreadcrumbSelector);
+            const fromItem = parentItem && parentItem.textContent.trim().match(/^([A-Z][A-Z0-9]+-\d+)$/);
+            if (fromItem) {
+                return fromItem[1];
+            }
+
+            const breadcrumbs = document.querySelector(breadcrumbsSelector);
+            if (!breadcrumbs) {
+                return '';
+            }
+            const currentItem = breadcrumbs.querySelector(currentBreadcrumbSelector);
+            const links = [...breadcrumbs.querySelectorAll('a')];
+            const parentLink = links.find((link) => link !== currentItem && /^[A-Z][A-Z0-9]+-\d+$/.test(link.textContent.trim()));
+            return parentLink ? parentLink.textContent.trim() : '';
+        };
+
+        const fetchParentSummary = (key) => {
+            if (!key || summaryByParentKey.has(key) || inflightKeys.has(key) || failedKeys.has(key)) {
+                return;
+            }
+            inflightKeys.add(key);
+            page.fetch('/rest/api/3/issue/' + encodeURIComponent(key) + '?fields=summary', { credentials: 'include' })
+                .then((response) => {
+                    if (!response.ok) {
+                        throw new Error('parent summary lookup failed');
+                    }
+                    return response.json();
+                })
+                .then((issue) => {
+                    const summary = issue && issue.fields && issue.fields.summary ? String(issue.fields.summary).trim() : '';
+                    if (summary) {
+                        rememberParentSummary(key, summary);
+                        inject();
+                    } else {
+                        failedKeys.add(key);
+                    }
+                })
+                .catch(() => {
+                    failedKeys.add(key);
+                })
+                .finally(() => {
+                    inflightKeys.delete(key);
+                });
+        };
 
         const syncIcon = (container, iconId, sourceImg) => {
             let icon = container.querySelector('#' + iconId);
@@ -916,16 +1048,31 @@
 
             const parentLink = document.querySelector(parentSelector);
             let summaryEl = document.getElementById(summaryId);
+            let summary = '';
 
-            const summary = parentLink
-                ? parentLink.textContent.trim().replace(/^[A-Z][A-Z0-9]+-\d+\s+/, '')
-                : '';
+            if (parentLink) {
+                const text = parentLink.textContent.trim();
+                const match = text.match(/^([A-Z][A-Z0-9]+-\d+)\s+([\s\S]+)$/);
+                if (match) {
+                    summary = match[2].trim();
+                    rememberParentSummary(match[1], summary);
+                } else {
+                    summary = text.replace(/^[A-Z][A-Z0-9]+-\d+\s+/, '');
+                }
+            } else {
+                const parentKey = getParentKeyFromBreadcrumbs();
+                if (parentKey) {
+                    summary = summaryByParentKey.get(parentKey) || '';
+                    if (!summary) {
+                        fetchParentSummary(parentKey);
+                    }
+                }
+            }
 
             if (!summary) {
                 if (summaryEl) {
                     summaryEl.remove();
                 }
-                lastSummary = null;
                 return;
             }
 
@@ -952,10 +1099,6 @@
                 textEl.textContent = summary;
                 summaryEl.title = summary;
             }
-
-            if (summary !== lastSummary) {
-                lastSummary = summary;
-            }
         };
 
         onDomChange(inject);
@@ -964,6 +1107,7 @@
 
     // Where: WORK_ITEM_VIEW, BOARD_MODAL (next to the breadcrumbs). When: always. What: copy button that puts "KEY: summary" and "PARENT-KEY: parent summary" on the clipboard.
     // The summary is read from the work item heading.
+    // Verify: click #userjs-copy-ticket-button next to the breadcrumbs and paste to confirm the ticket key/summary (and parent key/summary when present) are copied.
     function addCopyTicketButton() {
         const buttonId = 'userjs-copy-ticket-button';
         const breadcrumbsSelector = '[data-component-selector="breadcrumbs-wrapper"]';
@@ -1051,8 +1195,10 @@
     // Jira prints the missing field in a banner and leaves the control unmarked.
     // Transition: "Field Fix versions is required."
     // Create: "Discovery Phase" and "Discovery Activity" are both required.
+    // Verify: open a transition popup or Create dialog, submit with a required field empty, and confirm the missing field row/label is highlighted.
     function highlightValidationFields() {
         const errorClass = 'userjs-validation-error';
+        const containerSelector = 'form, [role="dialog"]';
         const messageSelector = '[data-testid*="section-messages"][data-testid*="error"]:not([data-testid*="--"])';
         const fieldSelector = '[data-testid*="field-renderer.field."]:not([data-testid$="--label"]), [data-testid*="form-field"]:not([data-testid$="--label"])';
         const fieldNamePattern = /(?:^|[\n.])\s*(?:Field\s+)?["']?(.+?)["']?\s+is required/gi;
@@ -1086,8 +1232,15 @@
         };
 
         const apply = () => {
+            // Banners appear only inside a form or dialog, so the rest of the page is not searched.
+            const containers = [...document.querySelectorAll(containerSelector)]
+                .filter((container) => !container.parentElement || !container.parentElement.closest(containerSelector));
+            if (!containers.length) {
+                return;
+            }
+
             const marked = new Set();
-            const banners = document.querySelectorAll(messageSelector);
+            const banners = containers.flatMap((container) => [...container.querySelectorAll(messageSelector)]);
 
             banners.forEach((banner) => {
                 const names = new Set(fieldNamesFrom(banner.textContent || ''));
@@ -1130,6 +1283,7 @@
 
     // Where: DEV_DETAILS_MODAL (Commits tab). When: DevDetailsDialog data is loaded (on modal open) or a Files button is clicked. What: adds a Reviews column to each commit row.
     // The commits table omits reviews. DevDetailsDialog already returns them on each commit.
+    // Verify: open DEV_DETAILS_MODAL on a work item with commits and Crucible reviews, confirm the "Reviews" column header and review key/status badges render for each commit row.
     function addCommitReviewsColumn() {
         const tableSelector = '[data-testid="development-details.main.commits-tab.repositories.commits-table"] table';
         const reviewsByIssueId = new Map();
@@ -1602,10 +1756,7 @@
             return {
                 id: id,
                 label: label,
-                css: fieldSelector
-                    + ',[data-testid^="work-item-dynamic-field-mapper."] > div:has('
-                    + fieldSelector
-                    + '){display:none}'
+                fieldSelector: fieldSelector
             };
         };
 
@@ -1729,8 +1880,6 @@
         }];
     }
 
-    const HIDDEN_FIELDS_KEY = 'userjs-hide-fields';
-
     function hiddenFieldsState(value) {
         if (!value || typeof value !== 'object' || Array.isArray(value)) {
             return null;
@@ -1772,30 +1921,23 @@
     }
 
     function applyHideFieldStyles() {
-        if (!document.documentElement) {
-            return;
-        }
-
         const checked = readHiddenFields();
-        let style = document.getElementById('userjs-hide-fields');
-        if (!style) {
-            style = document.createElement('style');
-            style.id = 'userjs-hide-fields';
+        const items = getHideFieldGroups().reduce((all, group) => all.concat(group.items), [])
+            .filter((item) => checked[item.id]);
+        const rules = items.filter((item) => item.css).map((item) => item.css);
+
+        // All hidden fields share one rule, so the browser evaluates a single :has() instead of one per field.
+        const fields = items.filter((item) => item.fieldSelector).map((item) => item.fieldSelector).join(',');
+        if (fields) {
+            rules.push(fields + ',[data-testid^="work-item-dynamic-field-mapper."] > div:has(' + fields + '){display:none}');
         }
 
-        const parent = document.head || document.documentElement;
-        if (style.parentNode !== parent) {
-            parent.appendChild(style);
-        }
-
-        style.textContent = getHideFieldGroups().reduce((items, group) => items.concat(group.items), [])
-            .filter((item) => checked[item.id])
-            .map((item) => item.css)
-            .join('\n');
+        setStyle('userjs-hide-fields', rules.join('\n'));
     }
 
     // Where: WORK_ITEM_VIEW, BOARD_MODAL (header toolbar, after the Agents button). When: always; re-checked on every DOM change. What: adds the Hide fields eye button and its popover.
     // Anchored after the last visible toolbar button (usually Agents), with fallbacks to older toolbar selectors.
+    // Verify: confirm #userjs-hide-fields-button appears after Agents, opens the popover on click, hides/restores checked fields immediately, and persists state across reloads.
     function addHideFieldsButton() {
         const triggerSelector = '[data-testid="work-item-agents-button.button"], [data-testid="work-item-layout.layout-header.content-panel-quick-action--trigger"], [data-testid="issue-view-foundation.quick-add.quick-add-items-compact.apps-button-dropdown--trigger"]';
         const buttonId = 'userjs-hide-fields-button';
@@ -1914,9 +2056,13 @@
             return button;
         };
 
+        // checkVisibility() needs only styles, while getClientRects() also forces a layout.
+        const isVisible = (element) => typeof element.checkVisibility === 'function'
+            ? element.checkVisibility()
+            : element.getClientRects().length > 0;
+
         const inject = () => {
-            const triggers = [...document.querySelectorAll(triggerSelector)].filter((trigger) => trigger.getClientRects().length);
-            const trigger = triggers[triggers.length - 1];
+            const trigger = [...document.querySelectorAll(triggerSelector)].reverse().find(isVisible);
             if (!trigger) {
                 return;
             }
@@ -1977,10 +2123,15 @@
     }
 
     // Where: WORK_ITEM_VIEW, BOARD_MODAL (Description field). When: a ticket is opened with a truncated description. What: clicks "Show full description" once so the full description is visible initially while keeping the Show/Hide toggle functional.
+    // Verify: open a work item with a long description (multiple paragraphs/images) and confirm the full description is expanded automatically without clicking "Show full description".
     function expandDescriptionInitially() {
         const toggleSelector = '[data-testid="description-field.description-truncation.toggle"]';
         const handled = new WeakSet();
         const attempts = new WeakMap();
+        const maxClicks = 3;
+        const clickRetryMs = 500;
+        const maxChecks = 30;
+        const hiddenRetryMs = 150;
 
         document.addEventListener('click', (event) => {
             if (!event.isTrusted) {
@@ -2009,14 +2160,19 @@
                 return;
             }
 
-            const count = (attempts.get(toggle) || 0) + 1;
-            if (count > 30) {
+            const state = attempts.get(toggle) || { checks: 0, clicks: 0 };
+            attempts.set(toggle, state);
+            if (state.checks >= maxChecks || state.clicks >= maxClicks) {
                 handled.add(toggle);
                 return;
             }
-            attempts.set(toggle, count);
+            state.checks++;
 
+            // After a click, wait longer: a second click before Jira re-renders would collapse the description again.
+            let delay = hiddenRetryMs;
             if (toggle.getClientRects().length) {
+                state.clicks++;
+                delay = clickRetryMs;
                 toggle.click();
             }
 
@@ -2029,7 +2185,7 @@
                 } else {
                     tryExpand(toggle);
                 }
-            }, 150);
+            }, delay);
         };
 
         const scan = () => {
@@ -2046,10 +2202,12 @@
 
     // Where: BACKLOG. When: the backlog is opened, once per backlog. What: scrolls the list by 1px and back, so Jira renders the work items it otherwise leaves blank until the first scroll.
     // Jira ignores a synthetic scroll event, so the position has to really change. Retried because Jira may attach its scroll listener after the first cards appear.
+    // Verify: open BACKLOG and confirm sprint/backlog work items render immediately without needing to manually scroll the list.
     function renderBacklogInitially() {
         const scrollableSelector = '[data-testid="software-backlog.backlog-content.scrollable"]';
         const cardSelector = '[data-testid^="software-backlog.card-list.card.content-container."]';
         const maxAttempts = 10;
+        const maxNudges = 3;
         const retryMs = 300;
         const handledPaths = new WeakMap();
 
@@ -2060,7 +2218,10 @@
             const countCards = () => scrollable.querySelectorAll(cardSelector).length;
             let count = countCards();
 
-            for (let attempt = 0; attempt < maxAttempts; attempt++) {
+            let nudges = 0;
+
+            // Waiting for Jira's own loading uses up attempts but not nudges.
+            for (let attempt = 0; attempt < maxAttempts && nudges < maxNudges; attempt++) {
                 await wait(retryMs);
                 // A non-zero position means the user has already scrolled, so Jira has rendered the list.
                 if (!scrollable.isConnected || page.location.pathname !== path || scrollable.scrollTop !== 0) {
@@ -2074,6 +2235,7 @@
                     continue;
                 }
 
+                nudges++;
                 scrollable.scrollTop = 1;
                 await nextFrame();
                 await nextFrame();
